@@ -128,6 +128,7 @@ class MaidCooking(Star):
         if isinstance(last, dict):
             last["image_url"] = self._photo_data_url(str(last.get("image") or ""))
         return {"ok": True, "stats": stats, "inventory": inv, "low_stock": low,
+                "game": self.kitchen.chef.summary(),
                 "recipes": len(recipes.RECIPES), "cuisines": recipes.CUISINES, "tags": recipes.TAGS}
 
     async def api_recipes(self):

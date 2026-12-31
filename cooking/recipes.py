@@ -126,6 +126,15 @@ _RAW = [
    ["西米煮到透明过冷水。","芒果一半打泥一半切丁。","所有材料拌匀冷藏半小时。"]),
 ]
 
+try:
+    from .recipes_more import MORE as _MORE
+except Exception:  # 扩充包缺失时退回内置
+    _MORE = []
+_RAW = list(_RAW) + list(_MORE)
+# 去重：同一道菜只保留先出现的那条
+_seen = set()
+_RAW = [r for r in _RAW if not (r[0] in _seen or _seen.add(r[0]))]
+
 RECIPES = [
  {"id": r[0], "name": r[1], "emoji": r[2], "cuisine": r[3], "tags": r[4],
   "minutes": r[5], "difficulty": r[6], "desc": r[7],

@@ -115,6 +115,7 @@ html[data-theme=dark] .tag{color:#e0a184}
       <div class="name" id="todayName">还没开火</div>
       <div class="imp" id="todayImp">她还没决定今晚吃什么。</div>
       <div id="todayPhoto"></div>
+      <div id="chefCard"></div>
       <div class="kpis">
         <div class="kpi"><b id="kToday">0</b><span>今天做了</span></div>
         <div class="kpi"><b id="kTotal">0</b><span>累计做过</span></div>
@@ -211,7 +212,6 @@ var COVERS={};
 function coverOf(id){return COVERS[id]||"";}
 async function hydrateCovers(items){
   var need=(items||[]).filter(function(r){return r&&r.has_cover&&!COVERS[r.id];}).map(function(r){return r.id;});
-  if(!need.length)return;
   for(var i=0;i<need.length;i+=20){
     var chunk=need.slice(i,i+20);
     try{
@@ -220,11 +220,15 @@ async function hydrateCovers(items){
       Object.keys(got).forEach(function(k){COVERS[k]=got[k];});
     }catch(e){/* 取不到就保留 emoji */}
   }
+  applyCovers();
+}
+function applyCovers(){
   document.querySelectorAll(".cover[data-cover]").forEach(function(el){
     var url=COVERS[el.dataset.cover];
     if(url&&!el.querySelector("img")){el.innerHTML='<img alt="" src="'+url+'">';}
   });
 }
+
 function renderGrid(list){
   if(!list.length){$("grid").innerHTML='<div class="empty">没有符合条件的菜，换个词试试</div>';return;}
   var inv=invMap();
@@ -232,7 +236,7 @@ function renderGrid(list){
     var miss=missingOf(r,inv).length;
     return '<div class="card2" data-id="'+esc(r.id)+'" tabindex="0" role="button"><div class="cover" data-cover="'+esc(r.id)+'"><span class="emo">'+esc(r.emoji)+'</span></div><div class="body"><div class="nm">'+esc(r.name)+'</div><div class="tags">'
     +r.tags.slice(0,3).map(function(t){return '<span class="tag">#'+esc(t)+'</span>';}).join("")
-    +'</div><div class="meta"><span>'+r.minutes+' 分钟 · <span class="dots">'+'●'.repeat(r.difficulty)+'○'.repeat(Math.max(0,3-r.difficulty))+'</span></span><span class="'+(miss?"miss":"ready")+'">'+(miss?"缺 "+miss+" 样":"食材齐")+'</span></div></div></div>';
+    +'</div><div class="meta"><span>'+r.minutes+' 分钟 · <span class="dots">'+'●'.repeat(Math.min(5,r.difficulty))+'○'.repeat(Math.max(0,5-Math.min(5,r.difficulty)))+'</span></span><span class="'+(miss?"miss":"ready")+'">'+(miss?"缺 "+miss+" 样":"食材齐")+'</span></div></div></div>';
   }).join("");
   hydrateCovers(list);
   $("grid").querySelectorAll(".card2").forEach(function(el){
@@ -277,8 +281,32 @@ async function loadOverview(){
       ? '刚刚做过 '+esc(last.emoji)+'<b>'+esc(last.name)+'</b><br>'+esc(last.impression||"")
       : '还很安静。她还没想好今晚做什么，也许在等你说想吃什么。';
     renderFridge();
+    renderChef(d.game||{});
   }catch(e){$("recent").textContent="读取失败："+(e.message||e);}
 }
+
+function renderChef(g){
+  var box=$("chefCard"); if(!box) return;
+  if(!g||!g.level_name){box.innerHTML="";return;}
+  var pct=Math.round((g.progress||0)*100);
+  var dish=(g.dishes||[]).slice(0,5).map(function(d){
+    return '<div class="row"><b style="width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(d.id)+'</b>'
+      +'<div class="bar"><i style="width:'+Math.round((d.prof||0)*100)+'%"></i></div>'
+      +'<span style="width:56px;text-align:right;opacity:.7">'+Math.round((d.prof||0)*100)+'%</span>'
+      +'<span style="width:44px;text-align:right;opacity:.55">'+d.cooks+'次</span></div>';
+  }).join("");
+  var cui=Object.keys(g.cuisines||{}).map(function(k){
+    return '<span class="tag">#'+esc(k)+' '+g.cuisines[k]+'</span>';
+  }).join("");
+  box.innerHTML='<div style="background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-top:14px"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:8px"><b>🍳 厨艺</b><span style="font-size:12px;color:var(--muted)">'
+    +'<b style="font-size:15px">'+esc(g.level_name)+'</b> · 经验 '+g.exp
+    +'（下一级 '+g.next_need+'·还差 '+Math.max(0,(g.next_need||0)-g.exp)+'）</span></div>'
+    +'<div class="bar" style="height:10px"><i style="width:'+pct+'%"></i></div>'
+    +'<div style="opacity:.6;font-size:12px;margin:6px 0 10px">共下厨 '+g.cooks+' 次 · 手艺值 '+g.skill+'</div>'
+    +'<div style="margin-bottom:8px">'+cui+'</div>'
+    +dish+'</div>';
+}
+
 function renderFridge(){
   var items=state.inv||[];
   if(!items.length){$("fridge").innerHTML='<div class="empty">冰箱是空的，先补点货</div>';return;}

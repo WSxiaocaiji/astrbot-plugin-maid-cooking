@@ -7,6 +7,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import recipes
+from . import chef as chef_mod
 
 PANTRY = {
     "盐", "糖", "生抽", "老抽", "香醋", "醋", "油", "食用油", "料酒", "淀粉", "花椒粉",
@@ -36,6 +37,7 @@ class Kitchen:
     def __init__(self, data_dir: Path | str):
         self.dir = Path(data_dir)
         self.dir.mkdir(parents=True, exist_ok=True)
+        self.chef = chef_mod.Chef(self.dir)
 
     def _file(self, name: str) -> Path:
         return self.dir / name
@@ -121,16 +123,21 @@ class Kitchen:
         recipe = recipes.BY_ID.get(recipe_id) or random.choice(recipes.RECIPES)
         missing = self.missing(recipe)
         ok = not missing
+        game = self.chef.evaluate(recipe) if ok else {}
         started = time.time()
         used = self.consume(recipe) if ok else []
         minutes = int(recipe["minutes"] * (0.9 + random.random() * 0.3))
-        impression = self._impression(recipe, ok, missing, mood)
+        impression = self._impression(recipe, ok, missing, mood, game.get("quality"))
         record = {
             "ts": _now(), "date": _today(), "id": recipe["id"], "name": recipe["name"],
             "emoji": recipe["emoji"], "cuisine": recipe["cuisine"], "minutes": minutes,
             "portions": portions, "ok": ok, "missing": missing, "used": used,
             "impression": impression, "style": "随手拍", "image": image,
             "steps_done": recipe["steps"] if ok else [],
+            "quality": game.get("quality", ""), "quality_word": game.get("quality_word", ""),
+            "exp_gain": game.get("exp_gain", 0), "chance": game.get("chance", 0.0),
+            "level_name": game.get("level_name", ""), "level_up": game.get("level_up", False),
+            "prof": game.get("prof_after", 0.0),
         }
         with self._file("records.jsonl").open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(record, ensure_ascii=False) + "\n")
@@ -138,7 +145,7 @@ class Kitchen:
         record["elapsed_s"] = round(time.time() - started, 2)
         return record
 
-    def _impression(self, recipe: dict, ok: bool, missing: list, mood: str) -> str:
+    def _impression(self, recipe: dict, ok: bool, missing: list, mood: str, quality: str = "") -> str:
         if not ok:
             return f"想做个{recipe['name']}，翻了一圈冰箱，缺{'、'.join(missing)}，只好记在清单上，等买回来。"
         base = random.choice([
