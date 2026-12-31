@@ -219,12 +219,19 @@ class MaidCooking(Star):
             if image_path:
                 data = base64.b64encode(Path(image_path).read_bytes()).decode("ascii")
                 chain.chain.append(Image(file="base64://" + data))
-            for umo in (f"aiocqhttp:FriendMessage:{master}", f"aiocqhttp:private:{master}"):
+            platforms = list(getattr(self.context.platform_manager, "platform_insts", []) or [])
+            for plat in platforms:
                 try:
-                    await self.context.send_message(umo, chain)
-                    return True
-                except Exception as exc:  # 换下一种拼法
-                    logger.info("[小厨房] 会话 %s 发送失败：%s", umo, exc)
+                    pid = plat.meta().id
+                except Exception:  # noqa: BLE001
+                    continue
+                for message_type in ("FriendMessage", "GroupMessage"):
+                    umo = f"{pid}:{message_type}:{master}"
+                    try:
+                        if await self.context.send_message(umo, chain):
+                            return True
+                    except Exception as exc:  # noqa: BLE001
+                        logger.info("[小厨房] 会话 %s 发送失败：%s", umo, exc)
         except Exception as exc:
             logger.warning("[小厨房] 发送失败：%s", exc)
         return False
