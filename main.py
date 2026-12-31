@@ -15,6 +15,8 @@ from astrbot.api.star import Context, Star, StarTools, register
 from .cooking import engine, recipes
 
 
+PLUGIN_NAME = "astrbot_plugin_maid_cooking"
+
 @register("astrbot_plugin_maid_cooking", "lead", "小元的小厨房：菜谱、冰箱与做饭", "0.1.0")
 class MaidCooking(Star):
     def __init__(self, context: Context, config: dict | None = None):
@@ -46,7 +48,7 @@ class MaidCooking(Star):
             ("page/share/send", self.api_share_send, ["POST"], "小厨房：发到主人 QQ"),
         )
         for route, handler, methods, desc in routes:
-            register(route, handler, methods, desc)
+            register(f"/{PLUGIN_NAME}/{route}", handler, methods, desc)
 
     async def api_overview(self):
         stats = self.kitchen.stats()
