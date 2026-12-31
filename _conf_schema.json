@@ -39,9 +39,16 @@
     "description": "真实系底模文件名（ComfyUI/models/checkpoints 下）",
     "default": "RealVisXL_V5.0_fp16.safetensors"
   },
+  "image_source": {
+    "type": "string",
+    "description": "成品图来源：cover=菜谱效果图（推荐，稳定好看），local=本地 ComfyUI 现拍，auto=有效果图就用",
+    "_special": "select",
+    "options": ["cover", "auto", "local"],
+    "default": "cover"
+  },
   "photo_preset": {
     "type": "string",
-    "description": "拍照风格：classic=干净摆盘，candid=手机随手拍（台面略乱、闪光、油光）",
+    "description": "本地出图风格（仅 local/auto 用）：classic=干净摆盘，candid=手机随手拍",
     "_special": "select",
     "options": ["classic", "candid"],
     "default": "candid"

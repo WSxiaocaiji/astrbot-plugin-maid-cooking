@@ -205,15 +205,36 @@ function applyFilter(){
 }
 function invMap(){var m={};(state.inv||[]).forEach(function(i){m[i.name]=Number(i.qty||0);});return m;}
 function missingOf(r,inv){inv=inv||invMap();return r.ingredients.filter(function(i){return !(inv[i.name]>0);});}
+
+/* ---------- 菜谱效果图（懒加载，卡片封面） ---------- */
+var COVERS={};
+function coverOf(id){return COVERS[id]||"";}
+async function hydrateCovers(items){
+  var need=(items||[]).filter(function(r){return r&&r.has_cover&&!COVERS[r.id];}).map(function(r){return r.id;});
+  if(!need.length)return;
+  for(var i=0;i<need.length;i+=20){
+    var chunk=need.slice(i,i+20);
+    try{
+      var d=await apiGet("page/covers?ids="+encodeURIComponent(chunk.join(",")));
+      var got=d.items||{};
+      Object.keys(got).forEach(function(k){COVERS[k]=got[k];});
+    }catch(e){/* 取不到就保留 emoji */}
+  }
+  document.querySelectorAll(".cover[data-cover]").forEach(function(el){
+    var url=COVERS[el.dataset.cover];
+    if(url&&!el.querySelector("img")){el.innerHTML='<img alt="" src="'+url+'">';}
+  });
+}
 function renderGrid(list){
   if(!list.length){$("grid").innerHTML='<div class="empty">没有符合条件的菜，换个词试试</div>';return;}
   var inv=invMap();
   $("grid").innerHTML=list.map(function(r){
     var miss=missingOf(r,inv).length;
-    return '<div class="card2" data-id="'+esc(r.id)+'" tabindex="0" role="button"><div class="cover">'+esc(r.emoji)+'</div><div class="body"><div class="nm">'+esc(r.name)+'</div><div class="tags">'
+    return '<div class="card2" data-id="'+esc(r.id)+'" tabindex="0" role="button"><div class="cover" data-cover="'+esc(r.id)+'"><span class="emo">'+esc(r.emoji)+'</span></div><div class="body"><div class="nm">'+esc(r.name)+'</div><div class="tags">'
     +r.tags.slice(0,3).map(function(t){return '<span class="tag">#'+esc(t)+'</span>';}).join("")
     +'</div><div class="meta"><span>'+r.minutes+' 分钟 · <span class="dots">'+'●'.repeat(r.difficulty)+'○'.repeat(Math.max(0,3-r.difficulty))+'</span></span><span class="'+(miss?"miss":"ready")+'">'+(miss?"缺 "+miss+" 样":"食材齐")+'</span></div></div></div>';
   }).join("");
+  hydrateCovers(list);
   $("grid").querySelectorAll(".card2").forEach(function(el){
     var open=function(){var it=state.all.filter(function(x){return x.id===el.dataset.id;})[0];if(it)openDetail(it);};
     el.addEventListener("click",open);
@@ -300,8 +321,8 @@ async function doCook(id){
     var rec=res.record;state.last=rec;
     if(rec.ok){
       $("modal").innerHTML='<div class="hd"><div class="big">'+esc(rec.emoji)+'</div><div style="flex:1"><h2>'+esc(rec.name)+' 做好了</h2><div class="sub" style="margin-top:4px">用了 '+rec.minutes+' 分钟</div><div style="margin-top:8px;font-size:13.5px">'+esc(rec.impression)+'</div></div></div>'
-      +(rec.image_url?'<div class="sec"><h3>随手拍</h3><img alt="随手拍" src="'+rec.image_url+'" style="width:100%;max-height:360px;object-fit:cover;border-radius:14px;display:block"></div>'
-        :(rec.ok?'<div class="sec"><div class="sub">这次没拍成：'+esc(res.photo_error||"ComfyUI 没响应")+'</div></div>':""))
+      +(rec.image_url?'<div class="sec"><h3>'+(rec.image_source==="cover"?"这道菜的样子":"随手拍")+'</h3><img alt="随手拍" src="'+rec.image_url+'" style="width:100%;max-height:360px;object-fit:cover;border-radius:14px;display:block"></div>'
+        :(rec.ok?'<div class="sec"><div class="sub">这次没配上图：'+esc(res.photo_error||"没有效果图")+'</div></div>':""))
       +'<div class="sec"><h3>可以发出去</h3><div style="background:var(--soft);border-radius:12px;padding:12px;font-size:13.5px;white-space:pre-wrap">'+esc(res.share_text)+'</div></div>'
       +'<div class="ft"><button class="btn" id="closeM2">先看看</button><button class="btn brand" id="sendBtn">发给她</button></div>';
       $("sendBtn").onclick=async function(){var s=await apiPost("page/share/send",{record:rec,invite:true});toast(s.sent?"已发出":"没配 master_qq，只生成文案",!s.sent);};
@@ -368,6 +389,11 @@ loadOverview();loadAll();
   .theme-panel .chip{border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:12px;cursor:pointer;background:var(--card)}
   .theme-panel .chip.on{border-color:var(--brand);color:var(--brand)}
   .theme-panel textarea{width:100%;height:92px;margin-top:8px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:12px/1.5 ui-monospace,monospace;padding:8px}
+
+/* mk-cover */
+.cover{overflow:hidden;position:relative}
+.cover img{width:100%;height:100%;object-fit:cover;display:block}
+.cover .emo{position:relative;z-index:1}
 </style>
 <button id="mkGear" title="外观设置">🎨</button>
 <div class="theme-mask" id="mkMask"></div>
