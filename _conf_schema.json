@@ -39,6 +39,13 @@
     "description": "真实系底模文件名（ComfyUI/models/checkpoints 下）",
     "default": "RealVisXL_V5.0_fp16.safetensors"
   },
+  "photo_preset": {
+    "type": "string",
+    "description": "拍照风格：classic=干净摆盘，candid=手机随手拍（台面略乱、闪光、油光）",
+    "_special": "select",
+    "options": ["classic", "candid"],
+    "default": "candid"
+  },
   "photo_steps": {
     "type": "int",
     "description": "采样步数（26 够用，调高更慢）",

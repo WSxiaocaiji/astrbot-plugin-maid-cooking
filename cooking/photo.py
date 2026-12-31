@@ -73,6 +73,21 @@ NEGATIVE = (
     "extra fingers, deformed, lowres"
 )
 
+NEGATIVE_CANDID = (
+    NEGATIVE
+    + ", professional food photography, props, styled table, garnish art, clean background, "
+      "letters, label, brand name, packaged goods, induction cooktop, fork, knife, western cutlery, "
+      "divided plate, fried egg on top, sunny side up egg, herbs garnish, parsley, cup, saucer"
+)
+
+CANDID_TEMPLATE = (
+    "candid phone photo of {subject} tossed together in one chipped white plate, wok-tossed and "
+    "mixed thoroughly, glistening oily sheen, chopsticks resting on the plate rim, faint steam rising, "
+    "cluttered kitchen counter with a stained cloth and scattered bits, harsh overhead phone flash, "
+    "uneven white balance, slightly tilted framing, realistic amateur photo, one plate only, "
+    "no garnish, no props, no packaging, no text, no watermark"
+)
+
 
 class PhotoError(RuntimeError):
     pass
@@ -83,7 +98,7 @@ class PhotoStudio:
 
     def __init__(self, data_dir: Path | str, base_url: str = "", checkpoint: str = "",
                  steps: int = 26, cfg: float = 5.0, timeout: float = 240.0,
-                 style: str = "", size: int = 1024):
+                 style: str = "", size: int = 1024, preset: str = "classic"):
         self.dir = Path(data_dir) / "photos"
         self.base_url = (base_url or "").rstrip("/")
         self.checkpoint = checkpoint or "RealVisXL_V5.0_fp16.safetensors"
@@ -92,6 +107,8 @@ class PhotoStudio:
         self.timeout = float(timeout)
         self.style = style or ""
         self.size = int(size)
+        self.preset = (preset or "classic").strip().lower()
+        self.negative = NEGATIVE_CANDID if self.preset == "candid" else NEGATIVE
 
     @property
     def enabled(self) -> bool:
@@ -104,6 +121,9 @@ class PhotoStudio:
         subject = DISH_EN.get(rid) or (f"a plate of {name}" if name.isascii() else "a plate of homemade chinese food")
         cuisine = CUISINE_EN.get(str(recipe.get("cuisine") or ""), "chinese")
         desc = str(recipe.get("desc") or "").strip()
+        if self.preset == "candid":
+            subject_short = DISH_EN.get(rid) or "stir-fried home-style chinese dish"
+            return CANDID_TEMPLATE.format(subject=subject_short)
         parts = [
             f"amateur smartphone photo taken by hand of {subject},",
             f"{cuisine} home cooking, on a plain white ceramic plate,",
@@ -149,7 +169,7 @@ class PhotoStudio:
         return {
             "1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": self.checkpoint}},
             "2": {"class_type": "CLIPTextEncode", "inputs": {"text": prompt, "clip": ["1", 1]}},
-            "3": {"class_type": "CLIPTextEncode", "inputs": {"text": NEGATIVE, "clip": ["1", 1]}},
+            "3": {"class_type": "CLIPTextEncode", "inputs": {"text": self.negative, "clip": ["1", 1]}},
             "4": {"class_type": "EmptyLatentImage", "inputs": {"width": w, "height": w, "batch_size": 1}},
             "5": {"class_type": "KSampler", "inputs": {
                 "seed": seed, "steps": self.steps, "cfg": self.cfg,

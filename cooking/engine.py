@@ -71,6 +71,8 @@ class Kitchen:
     def restock(self, extra: list) -> list:
         cur = {it["name"]: it for it in self.inventory()}
         for it in extra or []:
+            if isinstance(it, str):
+                it = {"name": it}
             name = str(it.get("name") or "").strip()
             if not name: continue
             try: add = float(it.get("qty") or 1)

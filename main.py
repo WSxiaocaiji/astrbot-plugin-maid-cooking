@@ -35,6 +35,7 @@ class MaidCooking(Star):
             cfg=float(self.config.get("photo_cfg") or 5.0),
             timeout=float(self.config.get("photo_timeout") or 240),
             style=str(self.config.get("image_style") or ""),
+            preset=str(self.config.get("photo_preset") or "classic"),
         )
 
     async def _snap(self, recipe: dict) -> tuple[str, str, str]:
