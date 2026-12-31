@@ -1,7 +1,7 @@
 name: astrbot_plugin_maid_cooking
 display_name: 小元的小厨房
 desc: 让她真的会做饭：菜谱库、冰箱库存、做饭活动与「今晚一起吃饭吗」的邀请；带一个像声音库一样好逛的可视化厨房。
-version: 0.2.0
+version: 0.3.0
 author: lead
 repo: ""
 entry: main.py

@@ -304,6 +304,21 @@ class Chef:
             self.save()
         return changed
 
+    # ---------- 外部评价 ----------
+    def rate(self, dish_id: str, good: int) -> dict:
+        """good: 1=好吃, 0=一般, -1=难吃。回写熟练度与菜系手感。"""
+        dish = self.state["dishes"].setdefault(
+            dish_id, {"prof": 0.0, "count": 0, "ok_count": 0, "best": "", "best_ts": "", "first_ok_ts": "", "difficulty": 2, "name": dish_id, "cuisine": ""}
+        )
+        delta = {1: 0.05, 0: 0.005, -1: -0.04}.get(int(good), 0.0)
+        dish["prof"] = round(max(0.0, min(1.0, float(dish.get("prof") or 0) + delta)), 4)
+        cu = dish.get("cuisine") or ""
+        if cu and delta:
+            cur = float(self.state["cuisines"].get(cu, 0.0) or 0.0)
+            self.state["cuisines"][cu] = round(max(0.0, min(1.0, cur + delta * 0.5)), 4)
+        self.save()
+        return {"id": dish_id, "prof": dish["prof"], "delta": delta}
+
     # ---------- 面板 ----------
     def summary(self) -> dict:
         lv = self.level_info()

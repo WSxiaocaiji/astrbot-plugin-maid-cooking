@@ -116,6 +116,7 @@ html[data-theme=dark] .tag{color:#e0a184}
       <div class="imp" id="todayImp">她还没决定今晚吃什么。</div>
       <div id="todayPhoto"></div>
       <div id="chefCard"></div>
+      <div id="cookState"></div>
       <div class="kpis">
         <div class="kpi"><b id="kToday">0</b><span>今天做了</span></div>
         <div class="kpi"><b id="kTotal">0</b><span>累计做过</span></div>
@@ -143,6 +144,7 @@ html[data-theme=dark] .tag{color:#e0a184}
     <div class="grid" id="grid"><div class="skel"></div><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>
   </div>
   <div id="view-atlas" style="display:none">
+    <div class="chips" id="atlasChips"></div>
     <div class="bar-row"><span id="atlasCount">正在准备图鉴…</span><span style="color:var(--muted);font-size:12.5px">点亮 = 第一次做成过</span></div>
     <div class="grid" id="atlas"></div>
   </div>
@@ -288,6 +290,8 @@ async function loadOverview(){
     renderFridge();
     renderChef(d.game||{});
     state.atlas=d.catalog||[];
+    renderCookState(d);
+    renderAtlasChips();
     renderAtlas(state.atlas);
   }catch(e){$("recent").textContent="读取失败："+(e.message||e);}
 }
@@ -316,9 +320,14 @@ function renderChef(g){
 
 function renderAtlas(list){
   var box=$("atlas"); if(!box) return;
-  if(!list||!list.length){box.innerHTML='<div class="empty">还没有图鉴</div>';return;}
-  var cooked=list.filter(function(x){return x.cooked;}).length;
-  $("atlasCount").textContent='已点亮 '+cooked+' / '+list.length+' 道';
+  var all=list||[];
+  if(!all.length){box.innerHTML='<div class="empty">还没有图鉴</div>';return;}
+  var cooked=all.filter(function(x){return x.cooked;}).length;
+  $("atlasCount").textContent='已点亮 '+cooked+' / '+all.length+' 道 · 现在能做 '+all.filter(function(x){return x.ready;}).length+' 道';
+  var f=state.atlasFilter||"all";
+  if(f==="ready") list=all.filter(function(x){return x.ready;});
+  if(f==="todo") list=all.filter(function(x){return !x.cooked;});
+  if(!list.length){box.innerHTML='<div class="empty">这个筛选下暂时没有菜</div>';return;}
   box.innerHTML=list.map(function(x){
     var dim=x.cooked?'':'opacity:.42;filter:grayscale(1)';
     var badge=x.cooked?(x.best_word?('<span class="tag">'+esc(x.best_word)+'</span>'):''):'<span class="tag">还没做过</span>';
@@ -326,9 +335,43 @@ function renderAtlas(list){
       +'<div class="thumb cover" data-cover="'+esc(x.id)+'"><div class="ph">'+esc(x.emoji||'🍲')+'</div></div>'
       +'<div class="meta"><div class="nm">'+esc(x.name)+'</div>'
       +'<div class="tags"><span class="tag">'+esc(x.cuisine)+'</span>'+'<span class="tag">'+'★'.repeat(x.difficulty||1)+'</span>'+badge+'</div>'
-      +(x.cooked&&x.first_ok?'<div class="sub" style="font-size:11.5px">首次 '+esc((x.first_ok||"").slice(0,10))+'</div>':'')
+      +(x.cooked?('<div class="sub" style="font-size:11.5px">熟练度 '+Math.round((x.prof||0)*100)+'%'+(x.first_ok?' · 首次 '+esc((x.first_ok||"").slice(0,10)):'')+'</div>'):'')
       +'</div></div>';
   }).join("");
+}
+
+function renderAtlasChips(){
+  var box=$("atlasChips"); if(!box) return;
+  var cur=state.atlasFilter||"all";
+  var defs=[["all","全部"],["ready","现在能做"],["todo","还没做过"]];
+  box.innerHTML=defs.map(function(d){
+    return '<div class="chip'+(cur===d[0]?" on":"")+'" data-f="'+d[0]+'">'+d[1]+'</div>';
+  }).join("");
+  Array.prototype.forEach.call(box.querySelectorAll(".chip"),function(el){
+    el.onclick=function(){state.atlasFilter=el.getAttribute("data-f");renderAtlasChips();renderAtlas(state.atlas);};
+  });
+}
+
+function renderCookState(d){
+  var box=$("cookState"); if(!box) return;
+  var cook=(d||{}).cooking, purse=(d||{}).purse||{}, best=(d||{}).recent_best;
+  var html="";
+  if(cook){
+    var left=Math.max(0,Number(cook.remaining_seconds||0));
+    var m=Math.floor(left/60), s=left%60;
+    html+='<div class="row" style="margin-top:10px;align-items:center"><b style="flex:1">🍲 锅上在忙：'+esc(cook.name)+'</b><span class="sub">还要 '+(m>0?m+' 分 ':'')+s+' 秒</span></div>'
+      +'<button class="btn" id="cancelCook" style="margin-top:6px">关火</button>';
+  }
+  html+='<div class="sub" style="margin-top:8px">伙食费余额 ¥'+(purse.balance!=null?purse.balance:"—")+'</div>';
+  if(best&&best.name){
+    html+='<div class="sub">最近最好的一次：'+esc(best.emoji||"")+esc(best.name)+' · '+esc(best.quality_word||"")+'</div>';
+  }
+  box.innerHTML=html;
+  if(cook&&$("cancelCook")){
+    $("cancelCook").onclick=async function(){
+      try{await apiPost("page/cook/cancel",{});toast("关火了");loadOverview();}catch(e){toast(e.message||"出错了",true);}
+    };
+  }
 }
 
 async function hydrateAtlasCovers(){
@@ -364,10 +407,11 @@ function openDetail(r){
   +((r.pitfall)?'<div class="sec"><h3>最容易翻车的地方</h3><div style="background:var(--soft);border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.7">'+esc(r.pitfall)+'</div></div>':'')
   +((r.staple)?'<div class="sec"><h3>配什么主食</h3><div style="font-size:13px">'+esc(r.staple)+'</div></div>':'')
   +'<div class="sec"><h3>做法</h3><ol class="steps">'+r.steps.map(function(s){return '<li>'+esc(s)+'</li>';}).join("")+'</ol></div>'
-  +'<div class="ft"><button class="btn" id="closeM">关掉</button><button class="btn" id="inviteM">生成邀请</button><button class="btn brand" id="cookBtn">今晚做这个</button></div>';
+  +'<div class="ft"><button class="btn" id="closeM">关掉</button><button class="btn" id="inviteM">生成邀请</button><button class="btn" id="slowBtn">慢慢做 · '+r.minutes+' 分钟</button><button class="btn brand" id="cookBtn">马上做</button></div>';
   $("mask").classList.add("on");
   $("closeM").onclick=function(){$("mask").classList.remove("on");};
   $("cookBtn").onclick=function(){doCook(r.id);};
+  if($("slowBtn")){$("slowBtn").onclick=function(){doCookSlow(r.id);};}
   $("inviteM").onclick=async function(){
     try{var s=await apiPost("page/share",{invite:true});var t=s.text||"";if(!t){toast("得先做一道菜才有得说",true);return;}
       $("modal").innerHTML='<div class="hd"><div class="big">💌</div><div style="flex:1"><h2>邀请文案</h2><div class="sub" style="margin-top:4px">可以改，也可以直接发</div></div></div><div class="sec"><div style="background:var(--soft);border-radius:12px;padding:12px;font-size:13.5px;white-space:pre-wrap">'+esc(t)+'</div></div><div class="ft"><button class="btn" id="closeM3">关掉</button><button class="btn brand" id="sendIt">发给我</button></div>';
@@ -376,10 +420,33 @@ function openDetail(r){
     }catch(e){toast(e.message||"生成失败",true);}
   };
 }
+async function doCookSlow(id){
+  try{
+    var res=await apiPost("page/cook",{id:id,deferred:true});
+    if(res.deferred){$("mask").classList.remove("on");toast("炖上了，到点我来叫你");loadOverview();return;}
+    if(res.need_prep){
+      var ready=res.prep_ready_at;
+      $("modal").innerHTML='<div class="hd"><div class="big">🧂</div><div style="flex:1"><h2>得先备料</h2><div class="sub" style="margin-top:4px">这道菜要提前 '+(res.prep_hours||"")+' 小时准备'+(ready?"，预计 "+esc(ready)+" 能用":"")+'</div></div></div><div class="ft"><button class="btn" id="prepBtn">现在就腌上</button><button class="btn" id="closeM4">算了</button></div>';
+      $("mask").classList.add("on");
+      $("closeM4").onclick=function(){$("mask").classList.remove("on");};
+      $("prepBtn").onclick=async function(){
+        var r2=await apiPost("page/prep",{id:id});
+        toast(r2.ok?"备上了，到点再做":"备料失败",!r2.ok);
+        $("mask").classList.remove("on");loadOverview();
+      };
+      return;
+    }
+    if(res.missing){toast("料不够："+res.missing.join("、"),true);return;}
+    if(res.busy){toast("锅上还占着，等它出锅",true);return;}
+    toast("没炖上："+(res.error||"未知原因"),true);
+  }catch(e){toast(e.message||"出错了",true);}
+}
 async function doCook(id){
   try{
     toast("在做菜，顺便拍一张…");
     var res=await apiPost("page/cook",{id:id});
+    if(res.need_prep){doCookSlow(id);return;}
+    if(res.busy){toast("锅上还占着，等它出锅",true);return;}
     var rec=res.record;state.last=rec;
     if(rec.ok){
       $("modal").innerHTML='<div class="hd"><div class="big">'+esc(rec.emoji)+'</div><div style="flex:1"><h2>'+esc(rec.name)+' 做好了</h2><div class="sub" style="margin-top:4px">用了 '+rec.minutes+' 分钟</div><div style="margin-top:8px;font-size:13.5px">'+esc(rec.impression)+'</div></div></div>'

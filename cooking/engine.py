@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json, random, time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import recipes
@@ -121,6 +121,17 @@ class Kitchen:
 
     def cook(self, recipe_id: str = "", portions: int = 1, mood: str = "", image: str = "") -> dict:
         recipe = recipes.BY_ID.get(recipe_id) or random.choice(recipes.RECIPES)
+        need_prep, ready_at = self.prep_status(recipe)
+        if need_prep:
+            return {
+                "ok": False,
+                "need_prep": True,
+                "prep_hours": self.prep_hours(recipe),
+                "prep_ready_at": ready_at,
+                "id": recipe["id"],
+                "name": recipe["name"],
+                "impression": f"这道菜得先备料（{self.prep_hours(recipe)} 小时），现在下锅味道出不来。",
+            }
         missing = self.missing(recipe)
         ok = not missing
         game = self.chef.evaluate(recipe) if ok else {}
@@ -195,3 +206,138 @@ class Kitchen:
         if invite:
             line += "\n要不要过来一起吃？我盛两碗，等你。"
         return line
+
+    # ---------- 备料（跨时段） ----------
+    PREP_HOURS = {
+        "buddha-jumps-wall": 12, "nine-turn-intestine": 6, "scallion-sea-cucumber": 4,
+        "squirrel-fish": 2,
+    }
+
+    def prep_hours(self, recipe: dict) -> float:
+        return float(self.PREP_HOURS.get(recipe.get("id") or "", recipe.get("prep_hours") or 0) or 0)
+
+    def _prep_path(self):
+        return self._file("prep.json")
+
+    def prep_book(self) -> dict:
+        try:
+            return json.loads(self._prep_path().read_text(encoding="utf-8")) or {}
+        except Exception:
+            return {}
+
+    def prep_status(self, recipe: dict):
+        """返回 (是否还需要等, 预计可用时间)。"""
+        hours = self.prep_hours(recipe)
+        if hours <= 0:
+            return False, ""
+        book = self.prep_book()
+        ready_at = str(book.get(recipe["id"]) or "")
+        if not ready_at:
+            return True, ""
+        try:
+            due = datetime.strptime(ready_at, "%Y-%m-%d %H:%M:%S")
+        except Exception:
+            return True, ""
+        if datetime.now() >= due:
+            return False, ready_at
+        return True, ready_at
+
+    def start_prep(self, recipe: dict, hours: float = 0) -> str:
+        hours = float(hours or self.prep_hours(recipe) or 4)
+        ready_at = (datetime.now() + timedelta(hours=hours)).strftime("%Y-%m-%d %H:%M:%S")
+        book = self.prep_book()
+        book[recipe["id"]] = ready_at
+        self._prep_path().write_text(json.dumps(book, ensure_ascii=False, indent=1), encoding="utf-8")
+        return ready_at
+
+    # ---------- 慢炖（可中断） ----------
+    def _cooking_path(self):
+        return self._file("cooking.json")
+
+    def cooking_state(self) -> dict:
+        try:
+            return json.loads(self._cooking_path().read_text(encoding="utf-8")) or {}
+        except Exception:
+            return {}
+
+    def begin_cooking(self, recipe: dict, portions: int = 1, mood: str = "") -> dict:
+        minutes = int(recipe["minutes"])
+        now = datetime.now()
+        state = {
+            "id": recipe["id"], "name": recipe["name"], "emoji": recipe["emoji"],
+            "minutes": minutes, "portions": portions, "mood": mood,
+            "started_ts": now.strftime("%Y-%m-%d %H:%M:%S"),
+            "done_ts": (now + timedelta(minutes=minutes)).strftime("%Y-%m-%d %H:%M:%S"),
+        }
+        self._cooking_path().write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
+        return state
+
+    def finish_cooking(self, image: str = "") -> dict:
+        state = self.cooking_state()
+        if not state:
+            return {}
+        self._cooking_path().unlink(missing_ok=True)
+        return self.cook(state.get("id") or "", int(state.get("portions") or 1), str(state.get("mood") or ""), image)
+
+    def cancel_cooking(self, reason: str = "关火了") -> dict:
+        state = self.cooking_state()
+        if not state:
+            return {}
+        self._cooking_path().unlink(missing_ok=True)
+        recipe = recipes.BY_ID.get(state.get("id") or "") or {}
+        rec = {
+            "ts": _now(), "date": _today(), "id": state.get("id"), "name": state.get("name"),
+            "emoji": state.get("emoji"), "cuisine": recipe.get("cuisine", ""),
+            "minutes": state.get("minutes"), "portions": state.get("portions") or 1,
+            "ok": False, "missing": [], "used": [], "style": "随手拍", "image": "",
+            "impression": f"{reason}，锅还热着，菜没做成。",
+            "quality": "fail", "quality_word": "翻车", "exp_gain": 0, "chance": 0.0,
+            "level_name": self.chef.summary().get("level_name", ""), "level_up": False, "prof": 0.0,
+        }
+        with self._file("records.jsonl").open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        return rec
+
+    # ---------- 买菜花钱 ----------
+    PRICE = {"default": 4.0}
+    RARE = {"海参": 68, "鲍鱼": 58, "花胶": 55, "干贝": 30, "鱼翅": 120, "鹅": 45, "鸭": 22, "牛排": 38, "鳜鱼": 32, "鲈鱼": 21, "黑鱼": 20}
+
+    def _purse_path(self):
+        return self._file("purse.json")
+
+    def purse(self) -> dict:
+        try:
+            data = json.loads(self._purse_path().read_text(encoding="utf-8"))
+        except Exception:
+            data = {"balance": 200.0}
+        data.setdefault("balance", 200.0)
+        return data
+
+    def _save_purse(self, data: dict) -> dict:
+        self._purse_path().write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        return data
+
+    def price_of(self, name: str) -> float:
+        return float(self.RARE.get(name, self.PRICE["default"]))
+
+    def restock_cost(self, extra: list) -> float:
+        total = 0.0
+        for it in extra or []:
+            if isinstance(it, str):
+                it = {"name": it}
+            name = str(it.get("name") or "").strip()
+            if not name:
+                continue
+            try:
+                qty = float(it.get("qty") or 1)
+            except Exception:
+                qty = 1
+            total += self.price_of(name) * qty
+        return round(total, 2)
+
+    def spend(self, amount: float) -> dict:
+        data = self.purse()
+        data["balance"] = round(float(data.get("balance") or 0) - float(amount or 0), 2)
+        data["last_spend"] = round(float(amount or 0), 2)
+        data["ts"] = _now()
+        return self._save_purse(data)
