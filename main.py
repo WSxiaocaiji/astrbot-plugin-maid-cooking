@@ -127,8 +127,19 @@ class MaidCooking(Star):
         last = stats.get("last") if isinstance(stats, dict) else None
         if isinstance(last, dict):
             last["image_url"] = self._photo_data_url(str(last.get("image") or ""))
+        game = self.kitchen.chef.summary()
+        dm = game.get("dish_map") or {}
+        catalog = []
+        for r in recipes.RECIPES:
+            d = dm.get(r["id"]) or {}
+            catalog.append({
+                "id": r["id"], "name": r["name"], "emoji": r["emoji"],
+                "cuisine": r["cuisine"], "difficulty": r["difficulty"],
+                "cooked": bool(d), "best_word": d.get("best_word", ""),
+                "first_ok": d.get("first_ok", ""), "prof": d.get("prof", 0.0),
+            })
         return {"ok": True, "stats": stats, "inventory": inv, "low_stock": low,
-                "game": self.kitchen.chef.summary(),
+                "game": game, "catalog": catalog,
                 "recipes": len(recipes.RECIPES), "cuisines": recipes.CUISINES, "tags": recipes.TAGS}
 
     async def api_recipes(self):
@@ -140,6 +151,10 @@ class MaidCooking(Star):
         for it in items:
             it["ready"] = all(i["name"] in inv_names for i in it["ingredients"])
             it["has_cover"] = self.covers.exists(it.get("id") or "")
+            try:
+                it["chance"] = round(self.kitchen.chef.chance(it), 3)
+            except Exception:
+                it["chance"] = None
         return {"ok": True, "items": items, "total": len(items)}
 
     async def api_covers(self):

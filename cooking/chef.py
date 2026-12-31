@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
-"""厨艺成长系统：厨师等级、经验、每道菜的熟练度，以及"这一锅做得怎么样"的判定。
+"""厨艺成长 v2：三层成长（等级 / 菜系手感 / 单菜熟练度）+ 五档结果。
 
-设计意图（和面板/引擎对齐）：
-- 等级决定"上手陌生菜"的下限；菜本身的难度决定难度系数。
-- 每道菜有独立熟练度：做多了，即使等级不高也能把这菜做好。
-- 做失败也给经验（学到的比做成的多），难度越高给得越多。
+小元定的规则（2026-12-31）：
+1. 等级只看「做过多少种菜 × 难度权重」，反复做同一道几乎不涨等级；
+2. 单菜熟练度按同一道菜的次数累积，≥60 基本不翻车，≥80 稳定好吃；
+3. 菜系熟练度按门类累积，并对同口味的别的菜有轻微"手感"外溢；
+4. 结果是五档：翻车 / 勉强能吃 / 还行 / 好吃 / 惊艳。
 """
 from __future__ import annotations
 
@@ -14,16 +15,31 @@ import random
 from datetime import datetime
 from pathlib import Path
 
-# 等级门槛（累计经验）
+# 每道菜第一次做成功时贡献的"见闻"（难度权重）
+BREADTH_WEIGHT = {1: 1.0, 2: 2.0, 3: 4.0, 4: 7.0, 5: 12.0}
+
+# 等级门槛：按「已做成过的菜」的见闻总和
 LEVELS = [
-    ("学徒", 0),
-    ("初级厨师", 120),
-    ("中级厨师", 400),
-    ("高级厨师", 900),
-    ("国宴大厨", 1800),
+    ("学徒", 0.0),
+    ("初级厨师", 20.0),
+    ("中级厨师", 60.0),
+    ("高级厨师", 150.0),
+    ("国宴大厨", 300.0),
 ]
 
-QUALITY_WORD = {"great": "好吃", "ok": "还行", "meh": "一般", "fail": "翻车"}
+QUALITY_ORDER = ["fail", "meh", "ok", "great", "perfect"]
+QUALITY_WORD = {
+    "perfect": "惊艳",
+    "great": "好吃",
+    "ok": "还行",
+    "meh": "勉强能吃",
+    "fail": "翻车",
+}
+QUALITY_ICON = {"perfect": "✨", "great": "😋", "ok": "🙂", "meh": "😐", "fail": "💥"}
+
+# 熟练度节点：到了就抬下限、收窄波动
+_PROF_FLOOR = [(0.8, 0.70), (0.6, 0.55), (0.3, 0.35)]
+_PROF_SPREAD = [(0.8, 0.10), (0.6, 0.16), (0.3, 0.24)]
 
 
 def _sigmoid(x: float) -> float:
@@ -39,164 +55,299 @@ def _now() -> str:
 
 
 class Chef:
-    def __init__(self, data_dir: Path | str):
+    def __init__(self, data_dir: Path, state_file: str = "chef.json"):
         self.dir = Path(data_dir)
-        self.dir.mkdir(parents=True, exist_ok=True)
-        self.file = self.dir / "chef.json"
-        self.data = self._load()
+        self.path = self.dir / state_file
+        self.state = self._load()
 
-    # ---------- 存储 ----------
+    # ---------- 状态 ----------
+    def _empty(self) -> dict:
+        return {
+            "version": 2,
+            "dishes": {},
+            "cuisines": {},
+            "tastes": {},
+            "count": 0,
+        }
+
     def _load(self) -> dict:
-        if self.file.exists():
-            try:
-                d = json.loads(self.file.read_text(encoding="utf-8"))
-                if isinstance(d, dict):
-                    d.setdefault("exp", 0)
-                    d.setdefault("dishes", {})
-                    d.setdefault("cuisines", {})
-                    d.setdefault("cooks", 0)
-                    return d
-            except Exception:
-                pass
-        return {"exp": 0, "dishes": {}, "cuisines": {}, "cooks": 0}
+        try:
+            raw = json.loads(self.path.read_text(encoding="utf-8"))
+        except Exception:
+            return self._empty()
+        if raw.get("version") == 2:
+            base = self._empty()
+            base.update({k: v for k, v in raw.items() if k in base})
+            return base
+        # v1 → v2 迁移：老结构是 {exp, dishes:{id:{prof,count}}, cuisines}
+        return {
+            "version": 2,
+            "dishes": raw.get("dishes") or {},
+            "cuisines": raw.get("cuisines") or {},
+            "tastes": {},
+            "count": raw.get("count", 0),
+            "_migrated_from_v1": True,
+        }
 
     def save(self) -> None:
-        self.file.write_text(
-            json.dumps(self.data, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.write_text(
+                json.dumps(self.state, ensure_ascii=False, indent=1), encoding="utf-8"
+            )
+        except Exception:
+            pass
 
     # ---------- 等级 ----------
-    @property
-    def exp(self) -> int:
-        return int(self.data.get("exp") or 0)
+    def _breadth(self) -> float:
+        total = 0.0
+        for rec in self.state["dishes"].values():
+            if rec.get("ok_count", 0) > 0:
+                total += BREADTH_WEIGHT.get(int(rec.get("difficulty") or 1), 1.0)
+        return total
 
-    @property
-    def level_index(self) -> int:
-        idx = 0
-        for i, (_n, need) in enumerate(LEVELS):
-            if self.exp >= need:
-                idx = i
-        return idx
+    def level_info(self) -> dict:
+        breadth = self._breadth()
+        cur = LEVELS[0]
+        nxt = None
+        for i, (name, need) in enumerate(LEVELS):
+            if breadth >= need:
+                cur = (name, need, i)
+                nxt = LEVELS[i + 1] if i + 1 < len(LEVELS) else None
+        name, need, idx = cur
+        span = (nxt[1] - need) if nxt else max(1.0, breadth - need)
+        prog = (breadth - need) / span if span else 1.0
+        return {
+            "level_index": idx,
+            "level_name": name,
+            "breadth": round(breadth, 1),
+            "need": nxt[1] if nxt else None,
+            "next_name": nxt[0] if nxt else "已封顶",
+            "progress": round(max(0.0, min(1.0, prog)), 3),
+            "dish_kinds": sum(1 for r in self.state["dishes"].values() if r.get("ok_count", 0) > 0),
+        }
 
-    @property
-    def level_name(self) -> str:
-        return LEVELS[self.level_index][0]
+    # ---------- 概率 ----------
+    def _cuisine_skill(self, cuisine: str) -> float:
+        return float(self.state["cuisines"].get(cuisine, 0.0) or 0.0)
 
-    @property
-    def next_need(self) -> int:
-        if self.level_index >= len(LEVELS) - 1:
-            return int(LEVELS[-1][1])
-        return int(LEVELS[self.level_index + 1][1])
+    def _taste_skill(self, tags) -> float:
+        if not tags:
+            return 0.0
+        vals = [float(self.state["tastes"].get(t, 0.0) or 0.0) for t in tags]
+        return sum(vals) / max(1, len(vals))
 
-    @property
-    def level_progress(self) -> float:
-        """当前等级内的进度 0~1。"""
-        base = LEVELS[self.level_index][1]
-        nxt = self.next_need
-        if nxt <= base:
-            return 1.0
-        return max(0.0, min(1.0, (self.exp - base) / float(nxt - base)))
+    def chance(self, recipe: dict) -> float:
+        lvl = self.level_info()["level_index"]
+        dish = self.state["dishes"].get(recipe["id"]) or {}
+        prof = float(dish.get("prof") or 0.0)
+        # 等级只给"上手底线"的加成，主力还是难度和这道菜的熟练度
+        skill = 0.10 + 0.10 * lvl
+        diff = int(recipe.get("difficulty") or 1)
+        logit = (
+            1.25 * (skill - diff + 2.0)
+            + 2.2 * prof
+            + 0.50 * self._cuisine_skill(recipe.get("cuisine") or "")
+            + 0.25 * self._taste_skill(recipe.get("tags") or [])
+        )
+        p = _sigmoid(logit)
+        for th, floor in _PROF_FLOOR:
+            if prof >= th:
+                p = max(p, floor)
+                break
+        return max(0.02, min(0.985, p))
 
-    @property
-    def skill(self) -> float:
-        """等级折算成"手艺值"：学徒 0.6 → 国宴 4.6。"""
-        return 0.6 + 1.0 * self.level_index
-
-    # ---------- 单菜熟练度 ----------
-    def proficiency(self, rid: str) -> float:
-        d = self.data.get("dishes", {}).get(rid) or {}
-        return max(0.0, min(1.0, float(d.get("prof") or 0)))
-
-    def cooks_of(self, rid: str) -> int:
-        d = self.data.get("dishes", {}).get(rid) or {}
-        return int(d.get("cooks") or 0)
+    def _spread(self, prof: float) -> float:
+        for th, sp in _PROF_SPREAD:
+            if prof >= th:
+                return sp
+        return 0.34
 
     # ---------- 判定 ----------
-    def chance(self, recipe: dict) -> float:
-        """这道菜这次做成"好吃"概率（也用于面板显示难度手感）。"""
-        d = int(recipe.get("difficulty") or 1)
-        prof = self.proficiency(str(recipe.get("id") or ""))
-        z = 1.15 * (self.skill - d + 2.2) + 2.6 * prof
-        return max(0.02, min(0.98, _sigmoid(z)))
-
-    @staticmethod
-    def _base_exp(difficulty: int) -> int:
-        return int(round(8.0 * (difficulty ** 1.5)))
-
     def evaluate(self, recipe: dict) -> dict:
-        d = max(1, min(5, int(recipe.get("difficulty") or 1)))
-        rid = str(recipe.get("id") or "")
-        prof_before = self.proficiency(rid)
+        rid = recipe["id"]
+        dish = self.state["dishes"].setdefault(
+            rid,
+            {
+                "prof": 0.0,
+                "count": 0,
+                "ok_count": 0,
+                "best": "",
+                "best_ts": "",
+                "first_ok_ts": "",
+                "difficulty": int(recipe.get("difficulty") or 1),
+                "name": recipe.get("name", ""),
+                "cuisine": recipe.get("cuisine", ""),
+            },
+        )
+        dish["difficulty"] = int(recipe.get("difficulty") or 1)
+        dish["name"] = recipe.get("name", dish.get("name", ""))
+        dish["cuisine"] = recipe.get("cuisine", dish.get("cuisine", ""))
+        prof = float(dish.get("prof") or 0.0)
         p = self.chance(recipe)
-        hit = random.random() < p
-
-        # 手感分：概率高时更容易出好菜，但也留一点意外
-        q = p + random.gauss(0.0, 0.13)
-        if q >= 0.78:
+        spread = self._spread(prof)
+        roll = random.random()
+        # 把 roll 映射成相对 p 的位置，再按档位切
+        pos = (roll - p) / spread  # -1 附近=稳；+1 附近=糟
+        if pos <= -0.75:
+            quality = "perfect"
+        elif pos <= -0.12:
             quality = "great"
-        elif q >= 0.5:
+        elif pos <= 0.16:
             quality = "ok"
-        elif q >= 0.28:
+        elif pos <= 0.6:
             quality = "meh"
         else:
             quality = "fail"
-        if not hit and quality in ("great", "ok"):
-            quality = "meh" if random.random() < 0.5 else "fail"
 
-        mult = {"great": 1.3, "ok": 1.0, "meh": 0.85, "fail": 0.7}[quality]
-        exp_gain = max(1, int(round(self._base_exp(d) * mult)))
+        # 做成（不是翻车）才算"见过世面"
+        ok = quality != "fail"
+        gain = 0.0
+        if ok:
+            gain = BREADTH_WEIGHT.get(dish["difficulty"], 1.0) if dish["ok_count"] == 0 else 0.0
+            dish["ok_count"] = int(dish.get("ok_count") or 0) + 1
+            if not dish.get("first_ok_ts"):
+                dish["first_ok_ts"] = _now()
+            rank = QUALITY_ORDER.index(quality)
+            best_rank = QUALITY_ORDER.index(dish["best"]) if dish.get("best") in QUALITY_ORDER else -1
+            if rank > best_rank:
+                dish["best"] = quality
+                dish["best_ts"] = _now()
+            # 熟练度：好吃以上涨得多，勉强也涨
+            prof_gain = 0.035 + 0.015 * dish["difficulty"]
+            if quality == "perfect":
+                prof_gain *= 1.6
+            elif quality == "great":
+                prof_gain *= 1.35
+            elif quality == "ok":
+                prof_gain *= 1.0
+            else:
+                prof_gain *= 0.6
+        else:
+            prof_gain = 0.008  # 翻车也学到一点点，但不给见闻
+        dish["prof"] = round(min(1.0, prof + prof_gain), 4)
+        dish["count"] = int(dish.get("count") or 0) + 1
+        self.state["count"] = int(self.state.get("count") or 0) + 1
 
-        exp_before = self.exp
-        lvl_before = self.level_index
-        self.data["exp"] = exp_before + exp_gain
-        self.data["cooks"] = int(self.data.get("cooks") or 0) + 1
+        # 菜系 / 口味手感累积（做成才加，权重按质量和难度）
+        if ok:
+            q_w = {"perfect": 1.0, "great": 0.8, "ok": 0.6, "meh": 0.35, "fail": 0.0}[quality]
+            add_c = 0.02 * q_w * (1 + 0.3 * dish["difficulty"])
+            cu = recipe.get("cuisine") or ""
+            if cu:
+                self.state["cuisines"][cu] = round(min(1.0, self._cuisine_skill(cu) + add_c), 4)
+            for t in (recipe.get("tags") or [])[:3]:
+                self.state["tastes"][t] = round(
+                    min(1.0, float(self.state["tastes"].get(t, 0.0)) + add_c * 0.7), 4
+                )
 
-        dishes = self.data.setdefault("dishes", {})
-        dish = dishes.setdefault(rid, {"cooks": 0, "prof": 0.0})
-        dish["cooks"] = int(dish.get("cooks") or 0) + 1
-        gain = (0.045 + 0.02 * d) * (1.4 if quality == "great" else 1.0)
-        dish["prof"] = round(min(1.0, float(dish.get("prof") or 0.0) + gain), 4)
-        dish["last"] = _now()
-
-        cuisine = str(recipe.get("cuisine") or "家常")
-        cs = self.data.setdefault("cuisines", {})
-        cs[cuisine] = int(cs.get(cuisine) or 0) + exp_gain
+        before = self.level_info()
         self.save()
-
-        lvl_after = self.level_index
+        after = self.level_info()
         return {
-            "chance": round(p, 3),
             "quality": quality,
             "quality_word": QUALITY_WORD[quality],
-            "exp_gain": exp_gain,
-            "exp_before": exp_before,
-            "exp_after": self.exp,
-            "level_before": lvl_before,
-            "level_after": lvl_after,
-            "level_up": lvl_after > lvl_before,
-            "level_name": self.level_name,
-            "prof_before": round(prof_before, 3),
-            "prof_after": round(self.proficiency(rid), 3),
+            "quality_icon": QUALITY_ICON[quality],
+            "chance": round(p, 3),
+            "exp_gain": round(gain, 1),  # 兼容旧字段：现在表示"见闻"
+            "breadth_gain": round(gain, 1),
+            "prof": dish["prof"],
+            "level_name": after["level_name"],
+            "level_up": after["level_index"] > before["level_index"],
         }
 
+    # ---------- 迁移 ----------
+    def backfill_from_records(self, records: list) -> int:
+        """按历史做饭记录补算：做成过的菜计入见闻、熟练度与图鉴。"""
+        changed = 0
+        for rec in records or []:
+            if rec.get("ok") is False or not rec.get("name"):
+                continue
+            rid = rec.get("id")
+            name = rec.get("name")
+            if not rid:
+                continue
+            dish = self.state["dishes"].setdefault(
+                rid,
+                {
+                    "prof": 0.0,
+                    "count": 0,
+                    "ok_count": 0,
+                    "best": "",
+                    "best_ts": "",
+                    "first_ok_ts": "",
+                    "difficulty": int(rec.get("difficulty") or 2),
+                    "name": name,
+                    "cuisine": rec.get("cuisine", ""),
+                },
+            )
+            dish.setdefault("difficulty", int(rec.get("difficulty") or 2))
+            dish.setdefault("name", name)
+            if "prof" not in dish:
+                dish["prof"] = 0.0
+            dish["count"] = int(dish.get("count") or 0) + 1
+            dish["ok_count"] = int(dish.get("ok_count") or 0) + 1
+            ts = rec.get("ts") or ""
+            if not dish.get("first_ok_ts"):
+                dish["first_ok_ts"] = ts
+            q = rec.get("quality") or "ok"
+            if q in QUALITY_ORDER:
+                rank = QUALITY_ORDER.index(q)
+                best_rank = QUALITY_ORDER.index(dish["best"]) if dish.get("best") in QUALITY_ORDER else -1
+                if rank > best_rank:
+                    dish["best"] = q
+                    dish["best_ts"] = ts
+            dish["prof"] = round(min(1.0, float(dish.get("prof") or 0) + 0.05), 4)
+            changed += 1
+        if changed:
+            self.state["count"] = sum(int(d.get("count") or 0) for d in self.state["dishes"].values())
+            self.save()
+        return changed
+
     # ---------- 面板 ----------
-    def summary(self, limit: int = 8) -> dict:
-        dishes = self.data.get("dishes", {}) or {}
-        rows = [
-            {"id": rid, "prof": round(float(v.get("prof") or 0), 3),
-             "cooks": int(v.get("cooks") or 0), "last": v.get("last") or ""}
-            for rid, v in dishes.items()
+    def summary(self) -> dict:
+        lv = self.level_info()
+        dishes = []
+        for rid, rec in self.state["dishes"].items():
+            if not rec.get("count"):
+                continue
+            dishes.append(
+                {
+                    "id": rid,
+                    "name": rec.get("name") or rid,
+                    "prof": round(float(rec.get("prof") or 0), 3),
+                    "count": int(rec.get("count") or 0),
+                    "best": rec.get("best") or "",
+                    "best_word": QUALITY_WORD.get(rec.get("best") or "", ""),
+                    "first_ok": rec.get("first_ok_ts") or "",
+                    "difficulty": int(rec.get("difficulty") or 1),
+                }
+            )
+        dishes.sort(key=lambda d: (-d["prof"], -d["count"]))
+        cuisines = [
+            {"name": k, "skill": round(float(v), 3)}
+            for k, v in sorted(self.state["cuisines"].items(), key=lambda kv: -float(kv[1]))
         ]
-        rows.sort(key=lambda x: (-x["prof"], -x["cooks"]))
+        tastes = [
+            {"name": k, "skill": round(float(v), 3)}
+            for k, v in sorted(self.state["tastes"].items(), key=lambda kv: -float(kv[1]))
+        ][:8]
+        dish_map = {
+            d["id"]: {
+                "prof": d["prof"],
+                "count": d["count"],
+                "best": d["best"],
+                "best_word": d["best_word"],
+                "first_ok": d["first_ok"],
+            }
+            for d in dishes
+        }
         return {
-            "level_name": self.level_name,
-            "level_index": self.level_index,
-            "levels": [n for n, _ in LEVELS],
-            "exp": self.exp,
-            "next_need": self.next_need,
-            "progress": round(self.level_progress, 3),
-            "skill": round(self.skill, 2),
-            "cooks": int(self.data.get("cooks") or 0),
-            "dishes": rows[:limit],
-            "cuisines": dict(sorted((self.data.get("cuisines") or {}).items(), key=lambda kv: -kv[1])),
+            **lv,
+            "cuisines": cuisines,
+            "tastes": tastes,
+            "dishes": dishes[:12],
+            "dish_map": dish_map,
+            "dish_kinds": len(dishes),
+            "total_cooked": self.state.get("count", 0),
         }

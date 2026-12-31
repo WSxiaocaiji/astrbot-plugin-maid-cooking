@@ -137,7 +137,7 @@ class Kitchen:
             "quality": game.get("quality", ""), "quality_word": game.get("quality_word", ""),
             "exp_gain": game.get("exp_gain", 0), "chance": game.get("chance", 0.0),
             "level_name": game.get("level_name", ""), "level_up": game.get("level_up", False),
-            "prof": game.get("prof_after", 0.0),
+            "prof": game.get("prof", 0.0),
         }
         with self._file("records.jsonl").open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(record, ensure_ascii=False) + "\n")
@@ -148,11 +148,29 @@ class Kitchen:
     def _impression(self, recipe: dict, ok: bool, missing: list, mood: str, quality: str = "") -> str:
         if not ok:
             return f"想做个{recipe['name']}，翻了一圈冰箱，缺{'、'.join(missing)}，只好记在清单上，等买回来。"
-        base = random.choice([
-            "出锅的时候，热气一下糊住眼镜片，心里有点小得意。",
-            "卖相一般，但第一口居然挺像样，忍不住又夹了一筷子。",
-            "火候差一点点，不过自己做的，怎么都比外卖顺口。",
-        ])
+        pool = {
+            "perfect": [
+                "出锅的时候自己先愣了一下，这真的是我做的？赶紧拍了张照。",
+                "香气一出来就知道稳了，锅里那层油光很漂亮。",
+            ],
+            "great": [
+                "盛出来看着就舒服，配饭一口下去，满足得眯眼。",
+                "火候刚好，调味也在点上，忍不住想留一半给别人尝。",
+            ],
+            "ok": [
+                "出锅时热气糊住眼镜片，尝了一口——能吃，挺好。",
+                "卖相一般，但第一口挺像样，又夹了一筷子。",
+            ],
+            "meh": [
+                "有点咸，扒拉了两口饭压压，反正自己做的也不挑。",
+                "形状不太好看，味道还凑合，边吃边想下次怎么改。",
+            ],
+            "fail": [
+                "锅里糊了一层，刷锅的时候叹了口气，下次老老实实看步骤。",
+                "尝了一口就放下了，把火关掉，闷闷地吃了两块饼干。",
+            ],
+        }
+        base = random.choice(pool.get(quality or "ok", pool["ok"]))
         extra = random.choice(["厨房收拾到一半就懒得动了。", "锅还没洗，先坐着歇会儿。", "把剩下的装了一小盒，明天还能吃。"])
         return base + (f"（{mood}）" if mood else "") + extra
 

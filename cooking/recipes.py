@@ -138,13 +138,26 @@ _RAW = [r for r in _RAW if not (r[0] in _seen or _seen.add(r[0]))]
 RECIPES = [
  {"id": r[0], "name": r[1], "emoji": r[2], "cuisine": r[3], "tags": r[4],
   "minutes": r[5], "difficulty": r[6], "desc": r[7],
-  "ingredients": [{"name": n, "qty": q} for n, q in r[8]], "steps": r[9]}
+  "ingredients": [{"name": n, "qty": q} for n, q in r[8]], "steps": r[9],
+  "pitfall": (r[10].get("pitfall", "") if len(r) > 10 and isinstance(r[10], dict) else ""),
+  "staple": (r[10].get("staple", "") if len(r) > 10 and isinstance(r[10], dict) else ""),
+  "tool": (r[10].get("tool", "") if len(r) > 10 and isinstance(r[10], dict) else "")}
  for r in _RAW
 ]
 
 _ALIAS = {"川式": "川", "粤式": "粤"}
 for _r in RECIPES:
     _r["cuisine"] = _ALIAS.get(_r["cuisine"], _r["cuisine"])
+
+try:
+    from .recipes_more import EXTRAS as _EXTRAS
+except Exception:
+    _EXTRAS = {}
+for _r in RECIPES:
+    _x = (_EXTRAS or {}).get(_r["id"]) or {}
+    for _k in ("pitfall", "staple", "tool"):
+        if not _r.get(_k) and _x.get(_k):
+            _r[_k] = _x[_k]
 
 BY_ID = {r["id"]: r for r in RECIPES}
 

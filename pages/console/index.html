@@ -130,6 +130,7 @@ html[data-theme=dark] .tag{color:#e0a184}
   <div class="tabs">
     <div class="tab on" data-view="browse">探索菜谱</div>
     <div class="tab" data-view="fridge">冰箱</div>
+    <div class="tab" data-view="atlas">菜谱图鉴</div>
     <div class="tab" data-view="log">做饭记录</div>
   </div>
   <div id="view-browse">
@@ -140,6 +141,10 @@ html[data-theme=dark] .tag{color:#e0a184}
     <div class="chips tags" id="tagbar"></div>
     <div class="bar-row"><span id="count">正在准备菜谱…</span><span id="filterHint"></span></div>
     <div class="grid" id="grid"><div class="skel"></div><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>
+  </div>
+  <div id="view-atlas" style="display:none">
+    <div class="bar-row"><span id="atlasCount">正在准备图鉴…</span><span style="color:var(--muted);font-size:12.5px">点亮 = 第一次做成过</span></div>
+    <div class="grid" id="atlas"></div>
   </div>
   <div id="view-fridge" style="display:none">
     <div class="addbar">
@@ -282,6 +287,8 @@ async function loadOverview(){
       : '还很安静。她还没想好今晚做什么，也许在等你说想吃什么。';
     renderFridge();
     renderChef(d.game||{});
+    state.atlas=d.catalog||[];
+    renderAtlas(state.atlas);
   }catch(e){$("recent").textContent="读取失败："+(e.message||e);}
 }
 
@@ -290,24 +297,49 @@ function renderChef(g){
   if(!g||!g.level_name){box.innerHTML="";return;}
   var pct=Math.round((g.progress||0)*100);
   var dish=(g.dishes||[]).slice(0,5).map(function(d){
-    return '<div class="row"><b style="width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(d.id)+'</b>'
+    return '<div class="row"><b style="width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(d.name||d.id)+'</b>'
       +'<div class="bar"><i style="width:'+Math.round((d.prof||0)*100)+'%"></i></div>'
       +'<span style="width:56px;text-align:right;opacity:.7">'+Math.round((d.prof||0)*100)+'%</span>'
-      +'<span style="width:44px;text-align:right;opacity:.55">'+d.cooks+'次</span></div>';
+      +'<span style="width:52px;text-align:right;opacity:.55">'+d.count+'次</span></div>';
   }).join("");
-  var cui=Object.keys(g.cuisines||{}).map(function(k){
-    return '<span class="tag">#'+esc(k)+' '+g.cuisines[k]+'</span>';
+  var cui=(g.cuisines||[]).slice(0,8).map(function(c){
+    return '<span class="tag">#'+esc(c.name)+' '+Math.round((c.skill||0)*100)+'%</span>';
   }).join("");
+  var nextTxt = g.need==null ? '已封顶' : ('下一级 '+esc(g.next_name)+' 还差 '+Math.max(0,(g.need||0)-(g.breadth||0)).toFixed(0));
   box.innerHTML='<div style="background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-top:14px"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:8px"><b>🍳 厨艺</b><span style="font-size:12px;color:var(--muted)">'
-    +'<b style="font-size:15px">'+esc(g.level_name)+'</b> · 经验 '+g.exp
-    +'（下一级 '+g.next_need+'·还差 '+Math.max(0,(g.next_need||0)-g.exp)+'）</span></div>'
+    +'<b style="font-size:15px">'+esc(g.level_name)+'</b> · 见闻 '+(g.breadth||0)+'</span></div>'
     +'<div class="bar" style="height:10px"><i style="width:'+pct+'%"></i></div>'
-    +'<div style="opacity:.6;font-size:12px;margin:6px 0 10px">共下厨 '+g.cooks+' 次 · 手艺值 '+g.skill+'</div>'
+    +'<div style="opacity:.62;font-size:12px;margin:6px 0 10px">做过 '+(g.dish_kinds||0)+' 种菜 · 共下厨 '+(g.total_cooked||0)+' 次 · '+nextTxt+'</div>'
     +'<div style="margin-bottom:8px">'+cui+'</div>'
     +dish+'</div>';
 }
 
-function renderFridge(){
+function renderAtlas(list){
+  var box=$("atlas"); if(!box) return;
+  if(!list||!list.length){box.innerHTML='<div class="empty">还没有图鉴</div>';return;}
+  var cooked=list.filter(function(x){return x.cooked;}).length;
+  $("atlasCount").textContent='已点亮 '+cooked+' / '+list.length+' 道';
+  box.innerHTML=list.map(function(x){
+    var dim=x.cooked?'':'opacity:.42;filter:grayscale(1)';
+    var badge=x.cooked?(x.best_word?('<span class="tag">'+esc(x.best_word)+'</span>'):''):'<span class="tag">还没做过</span>';
+    return '<div class="dish" style="'+dim+'" data-id="'+esc(x.id)+'">'
+      +'<div class="thumb cover" data-cover="'+esc(x.id)+'"><div class="ph">'+esc(x.emoji||'🍲')+'</div></div>'
+      +'<div class="meta"><div class="nm">'+esc(x.name)+'</div>'
+      +'<div class="tags"><span class="tag">'+esc(x.cuisine)+'</span>'+'<span class="tag">'+'★'.repeat(x.difficulty||1)+'</span>'+badge+'</div>'
+      +(x.cooked&&x.first_ok?'<div class="sub" style="font-size:11.5px">首次 '+esc((x.first_ok||"").slice(0,10))+'</div>':'')
+      +'</div></div>';
+  }).join("");
+}
+
+async function hydrateAtlasCovers(){
+  var need=(state.atlas||[]).filter(function(x){return x.cooked&&!COVERS[x.id];}).map(function(x){return x.id;});
+  for(var i=0;i<need.length;i+=20){
+    try{var d=await apiGet("page/covers",{ids:need.slice(i,i+20).join(",")});var got=d.items||{};Object.keys(got).forEach(function(k){COVERS[k]=got[k];});}catch(e){}
+  }
+  applyCovers();
+}
+
+function renderFridge(){function renderFridge(){
   var items=state.inv||[];
   if(!items.length){$("fridge").innerHTML='<div class="empty">冰箱是空的，先补点货</div>';return;}
   $("fridge").innerHTML=items.map(function(i){
@@ -327,8 +359,10 @@ function openDetail(r){
   var inv={};state.inv.forEach(function(i){inv[i.name]=Number(i.qty||0);});
   var missing=r.ingredients.filter(function(i){return !(inv[i.name]>0);});
   var ing=r.ingredients.map(function(i){var ok=(inv[i.name]||0)>0;return '<span class="'+(ok?"":"no")+'">'+esc(i.name)+' × '+i.qty+'</span>';}).join("");
-  $("modal").innerHTML='<div class="hd"><div class="big">'+esc(r.emoji)+'</div><div style="flex:1"><h2>'+esc(r.name)+'</h2><div class="sub" style="margin-top:4px">'+esc(r.cuisine)+' · '+r.minutes+' 分钟 · 难度 '+r.difficulty+'/3</div><div style="color:var(--muted);font-size:13px;margin-top:6px">'+esc(r.desc)+'</div></div></div>'
+  $("modal").innerHTML='<div class="hd"><div class="big">'+esc(r.emoji)+'</div><div style="flex:1"><h2>'+esc(r.name)+'</h2><div class="sub" style="margin-top:4px">'+esc(r.cuisine)+' · '+r.minutes+' 分钟 · 难度 '+r.difficulty+'/5'+(r.tool?(' · 要 '+esc(r.tool)):'')+'</div><div style="color:var(--muted);font-size:13px;margin-top:6px">'+esc(r.desc)+'</div></div></div>'
   +'<div class="sec"><h3>食材'+(missing.length?'（缺 '+missing.length+' 样：'+missing.map(function(m){return esc(m.name);}).join("、")+'）':'（都齐了）')+'</h3><div class="ing">'+ing+'</div></div>'
+  +((r.pitfall)?'<div class="sec"><h3>最容易翻车的地方</h3><div style="background:var(--soft);border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.7">'+esc(r.pitfall)+'</div></div>':'')
+  +((r.staple)?'<div class="sec"><h3>配什么主食</h3><div style="font-size:13px">'+esc(r.staple)+'</div></div>':'')
   +'<div class="sec"><h3>做法</h3><ol class="steps">'+r.steps.map(function(s){return '<li>'+esc(s)+'</li>';}).join("")+'</ol></div>'
   +'<div class="ft"><button class="btn" id="closeM">关掉</button><button class="btn" id="inviteM">生成邀请</button><button class="btn brand" id="cookBtn">今晚做这个</button></div>';
   $("mask").classList.add("on");
@@ -378,6 +412,8 @@ function switchView(v){
   $("view-browse").style.display=v==="browse"?"":"none";
   $("view-fridge").style.display=v==="fridge"?"":"none";
   $("view-log").style.display=v==="log"?"":"none";
+  $("view-atlas").style.display=v==="atlas"?"":"none";
+  if(v==="atlas"){renderAtlas(state.atlas);hydrateAtlasCovers();}
   if(v==="fridge")loadOverview();
   if(v==="log")loadRecords();
 }
