@@ -292,10 +292,13 @@ function openDetail(r){
 }
 async function doCook(id){
   try{
+    toast("在做菜，顺便拍一张…");
     var res=await apiPost("page/cook",{id:id});
     var rec=res.record;state.last=rec;
     if(rec.ok){
       $("modal").innerHTML='<div class="hd"><div class="big">'+esc(rec.emoji)+'</div><div style="flex:1"><h2>'+esc(rec.name)+' 做好了</h2><div class="sub" style="margin-top:4px">用了 '+rec.minutes+' 分钟</div><div style="margin-top:8px;font-size:13.5px">'+esc(rec.impression)+'</div></div></div>'
+      +(rec.image_url?'<div class="sec"><h3>随手拍</h3><img alt="随手拍" src="'+rec.image_url+'" style="width:100%;max-height:360px;object-fit:cover;border-radius:14px;display:block"></div>'
+        :(rec.ok?'<div class="sec"><div class="sub">这次没拍成：'+esc(res.photo_error||"ComfyUI 没响应")+'</div></div>':""))
       +'<div class="sec"><h3>可以发出去</h3><div style="background:var(--soft);border-radius:12px;padding:12px;font-size:13.5px;white-space:pre-wrap">'+esc(res.share_text)+'</div></div>'
       +'<div class="ft"><button class="btn" id="closeM2">先看看</button><button class="btn brand" id="sendBtn">发给她</button></div>';
       $("sendBtn").onclick=async function(){var s=await apiPost("page/share/send",{record:rec,invite:true});toast(s.sent?"已发出":"没配 master_qq，只生成文案",!s.sent);};

@@ -6,13 +6,12 @@ import json
 import random
 from pathlib import Path
 
-from quart import request
-
 from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.star import Context, Star, StarTools, register
+from astrbot.api.web import request
 
-from .cooking import engine, recipes
+from .cooking import engine, photo, recipes
 
 
 PLUGIN_NAME = "astrbot_plugin_maid_cooking"
@@ -25,6 +24,29 @@ class MaidCooking(Star):
         self.data_dir = Path(StarTools.get_data_dir("astrbot_plugin_maid_cooking"))
         self.kitchen = engine.Kitchen(self.data_dir)
         self._last_record: dict = {}
+
+    def _studio(self) -> photo.PhotoStudio:
+        return photo.PhotoStudio(
+            self.data_dir,
+            base_url=str(self.config.get("comfy_url") or "").strip(),
+            checkpoint=str(self.config.get("photo_checkpoint") or "").strip(),
+            steps=int(self.config.get("photo_steps") or 26),
+            cfg=float(self.config.get("photo_cfg") or 5.0),
+            timeout=float(self.config.get("photo_timeout") or 240),
+            style=str(self.config.get("image_style") or ""),
+        )
+
+    async def _snap(self, recipe: dict) -> tuple[str, str, str]:
+        """给她做的这道菜拍一张；返回 (文件名, data_url, 失败原因)。"""
+        studio = self._studio()
+        if not studio.enabled:
+            return "", "", "未配置 ComfyUI 地址"
+        try:
+            media = await studio.render(recipe)
+            return media["name"], media.get("data_url", ""), ""
+        except Exception as exc:
+            logger.warning("[小厨房] 随手拍失败：%s", exc)
+            return "", "", str(exc)
 
     async def initialize(self):
         self._register_apis()
@@ -40,6 +62,7 @@ class MaidCooking(Star):
             ("page/overview", self.api_overview, ["GET"], "小厨房：概览"),
             ("page/recipes", self.api_recipes, ["GET"], "小厨房：菜谱库"),
             ("page/cook", self.api_cook, ["POST"], "小厨房：做一道菜"),
+            ("page/life_cook", self.api_life_cook, ["POST"], "小厨房：让她自己挑一道做"),
             ("page/inventory", self.api_inventory, ["GET"], "小厨房：冰箱"),
             ("page/inventory/save", self.api_inventory_save, ["POST"], "小厨房：保存冰箱"),
             ("page/restock", self.api_restock, ["POST"], "小厨房：补货"),
@@ -71,9 +94,46 @@ class MaidCooking(Star):
         payload = await request.json(default={})
         rid = str(payload.get("id") or "").strip()
         mood = str(payload.get("mood") or "").strip()
-        record = self.kitchen.cook(rid, int(payload.get("portions") or 1), mood)
+        want_photo = bool(payload.get("photo", True))
+        recipe = self.kitchen.peek(rid)
+        image_name, image_url, photo_error = "", "", ""
+        if want_photo and not self.kitchen.missing(recipe):
+            image_name, image_url, photo_error = await self._snap(recipe)
+        record = self.kitchen.cook(recipe["id"], int(payload.get("portions") or 1), mood, image_name)
         self._last_record = record
-        return {"ok": True, "record": record, "share_text": self.kitchen.share_text(record)}
+        record["image_url"] = image_url
+        return {"ok": True, "record": record, "share_text": self.kitchen.share_text(record),
+                "photo_error": photo_error}
+
+    async def life_cook(self, mood: str = "", dish_id: str = "") -> dict:
+        """给自由活动用：自己挑一道能做成的菜，做完拍照，返回可写进账本的记录。"""
+        hint = str(dish_id or "").strip()
+        if hint and hint not in recipes.BY_ID:
+            for row in recipes.RECIPES:
+                if hint in str(row.get("name") or ""):
+                    hint = str(row.get("id") or "")
+                    break
+        recipe = self.kitchen.peek(hint)
+        if self.kitchen.missing(recipe):
+            ready = [r for r in recipes.RECIPES if not self.kitchen.missing(r)]
+            if not ready:
+                return {"ok": False, "reason": "no_ready_recipe"}
+            recipe = random.choice(ready)
+        image_name, image_url, photo_error = await self._snap(recipe) if self.config.get("photo_enabled", True) else ("", "", "")
+        record = self.kitchen.cook(recipe["id"], 1, mood, image_name)
+        self._last_record = record
+        record["image_url"] = image_url
+        photo_path = ""
+        if image_name:
+            photo_path = str(self.data_dir / "photos" / image_name)
+        return {"ok": bool(record.get("ok")), "record": record,
+                "share_text": self.kitchen.share_text(record),
+                "image_path": photo_path, "photo_error": photo_error}
+
+    async def api_life_cook(self):
+        payload = await request.json(default={})
+        data = await self.life_cook(str(payload.get("mood") or ""), str(payload.get("dish_id") or ""))
+        return {"ok": bool(data.get("ok")), **data}
 
     async def api_inventory(self):
         return {"ok": True, "items": self.kitchen.inventory()}
@@ -103,24 +163,42 @@ class MaidCooking(Star):
         text = self.kitchen.share_text(record, bool(payload.get("invite", True)))
         if not text:
             return {"ok": False, "error": "还没有能分享的一顿饭"}
-        sent = await self._send_to_master(text)
+        image_path = ""
+        name = str((record or {}).get("image") or "").strip()
+        if name:
+            cand = self.data_dir / "photos" / name
+            if cand.exists():
+                image_path = str(cand)
+        sent = await self._send_to_master(text, image_path)
         return {"ok": sent, "text": text, "sent": sent}
 
     # ---------------- 主动发出 ----------------
-    async def _send_to_master(self, text: str) -> bool:
+    async def _send_to_master(self, text: str, image_path: str = "") -> bool:
         if not self.config.get("share_enabled", True):
             return False
         master = str(self.config.get("master_qq") or "").strip()
         if not master:
             logger.info("[小厨房] 未配置 master_qq，分享文案只落在面板")
             return False
+        message: object = text
+        if image_path:
+            try:
+                import base64
+                data = base64.b64encode(Path(image_path).read_bytes()).decode("ascii")
+                message = [
+                    {"type": "text", "data": {"text": text}},
+                    {"type": "image", "data": {"file": "base64://" + data}},
+                ]
+            except Exception as exc:
+                logger.warning("[小厨房] 附图失败，只发文字：%s", exc)
+                message = text
         try:
             platforms = list(getattr(self.context.platform_manager, "platform_insts", []) or [])
             for plat in platforms:
                 client = getattr(plat, "client", None)
                 if client is None or not hasattr(client, "api"):
                     continue
-                await client.api.call_action("send_private_msg", user_id=int(master), message=text)
+                await client.api.call_action("send_private_msg", user_id=int(master), message=message)
                 return True
         except Exception as exc:
             logger.warning("[小厨房] 发送失败：%s", exc)

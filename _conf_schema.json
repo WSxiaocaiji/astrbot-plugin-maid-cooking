@@ -28,5 +28,35 @@
     "type": "string",
     "description": "出图风格词",
     "default": "手机随手拍，暖色灯光，家常餐桌，略带手抖和景深"
+  },
+  "photo_enabled": {
+    "type": "bool",
+    "description": "做饭后自动拍一张（需要 ComfyUI）",
+    "default": true
+  },
+  "photo_checkpoint": {
+    "type": "string",
+    "description": "真实系底模文件名（ComfyUI/models/checkpoints 下）",
+    "default": "RealVisXL_V5.0_fp16.safetensors"
+  },
+  "photo_steps": {
+    "type": "int",
+    "description": "采样步数（26 够用，调高更慢）",
+    "default": 26
+  },
+  "photo_cfg": {
+    "type": "float",
+    "description": "CFG（5.0 左右比较像随手拍）",
+    "default": 5.0
+  },
+  "photo_timeout": {
+    "type": "int",
+    "description": "等图超时秒数",
+    "default": 240
+  },
+  "master_qq": {
+    "type": "string",
+    "description": "主人 QQ（分享/邀请发到这里）",
+    "default": "2531275367"
   }
 }

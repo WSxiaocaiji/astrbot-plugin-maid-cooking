@@ -97,6 +97,10 @@ class Kitchen:
         return used
 
     # ---------- 做饭 ----------
+    def peek(self, recipe_id: str = "") -> dict:
+        """先挑好菜（不出记录），给"随手拍"提示词用。"""
+        return recipes.BY_ID.get(recipe_id) or random.choice(recipes.RECIPES)
+
     def records(self, limit: int = 50) -> list:
         f = self._file("records.jsonl")
         if not f.exists(): return []
@@ -111,7 +115,7 @@ class Kitchen:
     def today_records(self) -> list:
         return [r for r in self.records(200) if str(r.get("ts","")).startswith(_today())]
 
-    def cook(self, recipe_id: str = "", portions: int = 1, mood: str = "") -> dict:
+    def cook(self, recipe_id: str = "", portions: int = 1, mood: str = "", image: str = "") -> dict:
         recipe = recipes.BY_ID.get(recipe_id) or random.choice(recipes.RECIPES)
         missing = self.missing(recipe)
         ok = not missing
@@ -123,7 +127,7 @@ class Kitchen:
             "ts": _now(), "date": _today(), "id": recipe["id"], "name": recipe["name"],
             "emoji": recipe["emoji"], "cuisine": recipe["cuisine"], "minutes": minutes,
             "portions": portions, "ok": ok, "missing": missing, "used": used,
-            "impression": impression, "style": "随手拍", "image": "",
+            "impression": impression, "style": "随手拍", "image": image,
             "steps_done": recipe["steps"] if ok else [],
         }
         with self._file("records.jsonl").open("a", encoding="utf-8") as fh:
