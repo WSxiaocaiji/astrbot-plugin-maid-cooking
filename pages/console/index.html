@@ -31,7 +31,7 @@ html[data-theme=dark] .today .imp{color:#c4b3a5}
 .kpis{display:flex;gap:22px;margin-top:12px}
 .kpi b{font-size:20px}
 .kpi span{display:block;color:var(--muted);font-size:12px}
-.side .line{display:flex;gap:8px;font-size:13px;color:var(--muted);margin-top:8px;line-height:1.7}
+    .side .line{display:block;font-size:13px;color:var(--muted);margin-top:8px;line-height:1.75}
 .tabs{display:flex;gap:4px;margin:14px 0 0;border-bottom:1px solid var(--line)}
 .tab{padding:10px 16px;cursor:pointer;color:var(--muted);border-bottom:2px solid transparent;font-size:13.5px;transition:color .15s ease,border-color .15s ease}
 .tab:hover{color:var(--ink)}
@@ -114,6 +114,7 @@ html[data-theme=dark] .tag{color:#e0a184}
       <div class="sub">今日</div>
       <div class="name" id="todayName">还没开火</div>
       <div class="imp" id="todayImp">她还没决定今晚吃什么。</div>
+      <div id="todayPhoto"></div>
       <div class="kpis">
         <div class="kpi"><b id="kToday">0</b><span>今天做了</span></div>
         <div class="kpi"><b id="kTotal">0</b><span>累计做过</span></div>
@@ -249,6 +250,8 @@ async function loadOverview(){
     $("kInv").textContent=(state.inv||[]).length;
     var last=state.stats.last;
     if(last&&last.name){$("todayName").textContent=last.emoji+" "+last.name;$("todayImp").textContent=last.impression||"";}
+    if(last&&last.image_url){$("todayPhoto").innerHTML='<img alt="随手拍" src="'+last.image_url+'" style="width:100%;max-height:300px;object-fit:cover;border-radius:14px;display:block;margin:10px 0 4px">';}
+    else{$("todayPhoto").innerHTML="";}
     $("recent").innerHTML=last&&last.name
       ? '刚刚做过 '+esc(last.emoji)+'<b>'+esc(last.name)+'</b><br>'+esc(last.impression||"")
       : '还很安静。她还没想好今晚做什么，也许在等你说想吃什么。';

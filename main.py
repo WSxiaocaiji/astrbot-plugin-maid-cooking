@@ -48,6 +48,19 @@ class MaidCooking(Star):
             logger.warning("[小厨房] 随手拍失败：%s", exc)
             return "", "", str(exc)
 
+    def _photo_data_url(self, name: str) -> str:
+        """把已拍好的照片转成 data url，供页面直接显示。"""
+        if not name:
+            return ""
+        path = Path(self.data_dir) / "photos" / name
+        try:
+            if not path.exists():
+                return ""
+            return photo._data_url(path.read_bytes())
+        except Exception as exc:  # 页面显示失败不该影响接口
+            logger.warning("[小厨房] 读取照片失败：%s", exc)
+            return ""
+
     async def initialize(self):
         self._register_apis()
         logger.info("[小厨房] 已就绪：%s 道菜，冰箱 %s 种食材", len(recipes.RECIPES), len(self.kitchen.inventory()))
@@ -77,13 +90,16 @@ class MaidCooking(Star):
         stats = self.kitchen.stats()
         inv = self.kitchen.inventory()
         low = [it for it in inv if float(it.get("qty") or 0) <= 1]
+        last = stats.get("last") if isinstance(stats, dict) else None
+        if isinstance(last, dict):
+            last["image_url"] = self._photo_data_url(str(last.get("image") or ""))
         return {"ok": True, "stats": stats, "inventory": inv, "low_stock": low,
                 "recipes": len(recipes.RECIPES), "cuisines": recipes.CUISINES, "tags": recipes.TAGS}
 
     async def api_recipes(self):
-        q = request.args.get("q", "")
-        tag = request.args.get("tag", "")
-        cuisine = request.args.get("cuisine", "")
+        q = request.query.get("q") or ""
+        tag = request.query.get("tag") or ""
+        cuisine = request.query.get("cuisine") or ""
         items = recipes.search(q, tag, cuisine)
         inv_names = {it["name"] for it in self.kitchen.inventory() if float(it.get("qty") or 0) > 0}
         for it in items:
