@@ -2,6 +2,7 @@
 """小元的小厨房：菜谱库 + 冰箱 + 做饭活动 + 邀请主人吃饭。"""
 from __future__ import annotations
 
+import base64
 import json
 import random
 from pathlib import Path
@@ -208,14 +209,22 @@ class MaidCooking(Star):
             except Exception as exc:
                 logger.warning("[小厨房] 附图失败，只发文字：%s", exc)
                 message = text
+        # 优先走 AstrBot 的会话发送（不依赖具体平台客户端实现）
         try:
-            platforms = list(getattr(self.context.platform_manager, "platform_insts", []) or [])
-            for plat in platforms:
-                client = getattr(plat, "client", None)
-                if client is None or not hasattr(client, "api"):
-                    continue
-                await client.api.call_action("send_private_msg", user_id=int(master), message=message)
-                return True
+            from astrbot.core.message.message_event_result import MessageChain
+            from astrbot.core.message.components import Image, Plain
+
+            chain = MessageChain()
+            chain.chain.append(Plain(text))
+            if image_path:
+                data = base64.b64encode(Path(image_path).read_bytes()).decode("ascii")
+                chain.chain.append(Image(file="base64://" + data))
+            for umo in (f"aiocqhttp:FriendMessage:{master}", f"aiocqhttp:private:{master}"):
+                try:
+                    await self.context.send_message(umo, chain)
+                    return True
+                except Exception as exc:  # 换下一种拼法
+                    logger.info("[小厨房] 会话 %s 发送失败：%s", umo, exc)
         except Exception as exc:
             logger.warning("[小厨房] 发送失败：%s", exc)
         return False
