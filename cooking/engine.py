@@ -1,0 +1,166 @@
+# -*- coding: utf-8 -*-
+"""小厨房的档案层：冰箱库存、做饭记录、今天的菜单。"""
+from __future__ import annotations
+
+import json, random, time
+from datetime import datetime
+from pathlib import Path
+
+from . import recipes
+
+PANTRY = {
+    "盐", "糖", "生抽", "老抽", "香醋", "醋", "油", "食用油", "料酒", "淀粉", "花椒粉",
+    "豆瓣酱", "蚝油", "蒸鱼豉油", "冰糖", "蜂蜜", "黑胡椒", "白胡椒", "辣椒油", "八角",
+    "姜", "蒜", "葱", "枸杞", "黄油", "咖喱块",
+}
+
+DEFAULT_INVENTORY = [
+ {"name": "鸡蛋", "qty": 6, "unit": "个", "tag": "常备"},
+ {"name": "番茄", "qty": 3, "unit": "个", "tag": "蔬菜"},
+ {"name": "葱", "qty": 1, "unit": "把", "tag": "调味"},
+ {"name": "蒜", "qty": 1, "unit": "头", "tag": "调味"},
+ {"name": "面条", "qty": 1, "unit": "包", "tag": "主食"},
+ {"name": "猪里脊", "qty": 1, "unit": "份", "tag": "肉"},
+ {"name": "牛奶", "qty": 1, "unit": "盒", "tag": "常备"},
+ {"name": "生抽", "qty": 1, "unit": "瓶", "tag": "调味"},
+ {"name": "盐", "qty": 1, "unit": "袋", "tag": "调味"},
+]
+
+def _now() -> str:
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+def _today() -> str:
+    return datetime.now().strftime("%Y-%m-%d")
+
+class Kitchen:
+    def __init__(self, data_dir: Path | str):
+        self.dir = Path(data_dir)
+        self.dir.mkdir(parents=True, exist_ok=True)
+
+    def _file(self, name: str) -> Path:
+        return self.dir / name
+
+    def _read(self, name: str, default):
+        f = self._file(name)
+        if not f.exists(): return default
+        try: return json.loads(f.read_text(encoding="utf-8"))
+        except Exception: return default
+
+    def _write(self, name: str, obj) -> None:
+        self._file(name).write_text(json.dumps(obj, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    # ---------- 冰箱 ----------
+    def inventory(self) -> list:
+        items = self._read("inventory.json", None)
+        if not items:
+            items = DEFAULT_INVENTORY
+            self._write("inventory.json", items)
+        return items
+
+    def save_inventory(self, items: list) -> list:
+        clean = []
+        for it in items or []:
+            name = str(it.get("name") or "").strip()
+            if not name: continue
+            try: qty = float(it.get("qty") or 0)
+            except Exception: qty = 0
+            clean.append({"name": name, "qty": qty, "unit": str(it.get("unit") or ""), "tag": str(it.get("tag") or "")})
+        self._write("inventory.json", clean)
+        return clean
+
+    def restock(self, extra: list) -> list:
+        cur = {it["name"]: it for it in self.inventory()}
+        for it in extra or []:
+            name = str(it.get("name") or "").strip()
+            if not name: continue
+            try: add = float(it.get("qty") or 1)
+            except Exception: add = 1
+            if name in cur: cur[name]["qty"] = float(cur[name].get("qty") or 0) + add
+            else: cur[name] = {"name": name, "qty": add, "unit": str(it.get("unit") or ""), "tag": "补货"}
+        items = list(cur.values())
+        self._write("inventory.json", items)
+        return items
+
+    def missing(self, recipe: dict) -> list:
+        have = {it["name"] for it in self.inventory() if float(it.get("qty") or 0) > 0}
+        return [i["name"] for i in recipe["ingredients"] if i["name"] not in have and i["name"] not in PANTRY]
+
+    def consume(self, recipe: dict) -> list:
+        items = self.inventory()
+        used = []
+        for need in recipe["ingredients"]:
+            for it in items:
+                if it["name"] == need["name"] and float(it.get("qty") or 0) > 0:
+                    it["qty"] = max(0, float(it["qty"]) - float(need["qty"]))
+                    used.append(need["name"]); break
+        self._write("inventory.json", items)
+        return used
+
+    # ---------- 做饭 ----------
+    def records(self, limit: int = 50) -> list:
+        f = self._file("records.jsonl")
+        if not f.exists(): return []
+        rows = []
+        for line in f.read_text(encoding="utf-8-sig").splitlines():
+            line = line.strip()
+            if not line: continue
+            try: rows.append(json.loads(line))
+            except Exception: continue
+        return rows[-limit:][::-1]
+
+    def today_records(self) -> list:
+        return [r for r in self.records(200) if str(r.get("ts","")).startswith(_today())]
+
+    def cook(self, recipe_id: str = "", portions: int = 1, mood: str = "") -> dict:
+        recipe = recipes.BY_ID.get(recipe_id) or random.choice(recipes.RECIPES)
+        missing = self.missing(recipe)
+        ok = not missing
+        started = time.time()
+        used = self.consume(recipe) if ok else []
+        minutes = int(recipe["minutes"] * (0.9 + random.random() * 0.3))
+        impression = self._impression(recipe, ok, missing, mood)
+        record = {
+            "ts": _now(), "date": _today(), "id": recipe["id"], "name": recipe["name"],
+            "emoji": recipe["emoji"], "cuisine": recipe["cuisine"], "minutes": minutes,
+            "portions": portions, "ok": ok, "missing": missing, "used": used,
+            "impression": impression, "style": "随手拍", "image": "",
+            "steps_done": recipe["steps"] if ok else [],
+        }
+        with self._file("records.jsonl").open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+        self._write("today.json", {"date": _today(), "plan": {"id": recipe["id"], "name": recipe["name"]}, "at": _now()})
+        record["elapsed_s"] = round(time.time() - started, 2)
+        return record
+
+    def _impression(self, recipe: dict, ok: bool, missing: list, mood: str) -> str:
+        if not ok:
+            return f"想做个{recipe['name']}，翻了一圈冰箱，缺{'、'.join(missing)}，只好记在清单上，等买回来。"
+        base = random.choice([
+            "出锅的时候，热气一下糊住眼镜片，心里有点小得意。",
+            "卖相一般，但第一口居然挺像样，忍不住又夹了一筷子。",
+            "火候差一点点，不过自己做的，怎么都比外卖顺口。",
+        ])
+        extra = random.choice(["厨房收拾到一半就懒得动了。", "锅还没洗，先坐着歇会儿。", "把剩下的装了一小盒，明天还能吃。"])
+        return base + (f"（{mood}）" if mood else "") + extra
+
+    def stats(self) -> dict:
+        rows = self.today_records()
+        all_rows = self.records(1000)
+        streak = {}
+        for r in all_rows:
+            if r.get("ok"): streak[r.get("date","")] = streak.get(r.get("date",""), 0) + 1
+        return {
+            "today_count": len([r for r in rows if r.get("ok")]),
+            "today_fail": len([r for r in rows if not r.get("ok")]),
+            "total_count": len([r for r in all_rows if r.get("ok")]),
+            "top": sorted(streak.items())[-7:],
+            "last": rows[0] if rows else None,
+        }
+
+    def share_text(self, record: dict, invite: bool = True) -> str:
+        if not record or not record.get("ok"):
+            return ""
+        line = f"今天做了{record['emoji']}{record['name']}，{record['impression']}"
+        if invite:
+            line += "\n要不要过来一起吃？我盛两碗，等你。"
+        return line

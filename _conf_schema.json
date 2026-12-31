@@ -1,0 +1,32 @@
+{
+  "enable": {
+    "type": "bool",
+    "description": "启用小厨房",
+    "default": true
+  },
+  "share_enabled": {
+    "type": "bool",
+    "description": "允许她把今天做的菜发给主人",
+    "default": true
+  },
+  "invite_enabled": {
+    "type": "bool",
+    "description": "允许她邀请主人一起吃饭",
+    "default": true
+  },
+  "auto_cook": {
+    "type": "bool",
+    "description": "允许自由活动时自己挑一道菜做",
+    "default": true
+  },
+  "comfy_url": {
+    "type": "string",
+    "description": "ComfyUI 地址（留空则不出图）",
+    "default": "http://127.0.0.1:8188"
+  },
+  "image_style": {
+    "type": "string",
+    "description": "出图风格词",
+    "default": "手机随手拍，暖色灯光，家常餐桌，略带手抖和景深"
+  }
+}

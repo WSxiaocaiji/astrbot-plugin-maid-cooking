@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>小元的小厨房</title>
+<style>
+:root{--bg:#faf7f2;--card:#fff;--ink:#2b2622;--muted:#8a8178;--line:#ece5db;--brand:#d97757;--brand2:#b4553a;--soft:#fdf0ea;--ok:#3f8f5f;--warn:#c9873f;--shadow:0 1px 2px rgba(43,38,34,.04),0 10px 28px rgba(43,38,34,.07);--r:16px}
+html[data-theme=dark]{--bg:#17130f;--card:#211b16;--ink:#f1e9e0;--muted:#a89d92;--line:#312821;--soft:#2b211a;--shadow:0 1px 2px rgba(0,0,0,.5),0 12px 30px rgba(0,0,0,.45)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.65 "PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:26px 20px 60px}
+.top{display:flex;align-items:center;gap:14px;margin-bottom:6px}
+.logo{width:44px;height:44px;border-radius:14px;background:linear-gradient(135deg,#e9a07f,#c9674a);display:grid;place-items:center;font-size:22px}
+h1{font-size:21px;margin:0;letter-spacing:.3px}
+.sub{color:var(--muted);font-size:12.5px;margin-top:2px}
+.top .right{margin-left:auto;display:flex;gap:8px}
+.btn{border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 14px;border-radius:11px;cursor:pointer;font-size:13px}
+.btn:hover{border-color:var(--brand);color:var(--brand2)}
+.btn.brand{background:linear-gradient(135deg,#e39a77,#cd6a4c);border:none;color:#fff}
+.hero{margin:18px 0 14px;display:grid;grid-template-columns:1.5fr 1fr;gap:14px}
+.hero .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:18px;box-shadow:var(--shadow)}
+.hero .today{background:linear-gradient(135deg,#fff4ec,#fde7dc)}
+html[data-theme=dark] .hero .today{background:linear-gradient(135deg,#2a1f18,#241a14)}
+.today .name{font-size:22px;font-weight:600;margin:6px 0}
+.today .imp{color:#6b5b50;font-size:13px}
+html[data-theme=dark] .today .imp{color:#c4b3a5}
+.kpis{display:flex;gap:18px;margin-top:10px}
+.kpi b{font-size:20px}
+.kpi span{display:block;color:var(--muted);font-size:12px}
+.tabs{display:flex;gap:6px;margin:16px 0 10px;border-bottom:1px solid var(--line)}
+.tab{padding:9px 16px;cursor:pointer;color:var(--muted);border-bottom:2px solid transparent;font-size:13.5px}
+.tab.on{color:var(--brand2);border-color:var(--brand);font-weight:600}
+.filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}
+.chip{padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--muted);font-size:12.5px;cursor:pointer}
+.chip.on{background:var(--soft);border-color:#ecc7b6;color:var(--brand2);font-weight:600}
+.search{margin-left:auto;display:flex;gap:8px}
+.search input{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:11px;padding:8px 12px;min-width:200px;font-size:13px;outline:none}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(212px,1fr));gap:14px}
+.card2{background:var(--card);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;cursor:pointer;transition:.16s;box-shadow:var(--shadow)}
+.card2:hover{transform:translateY(-3px);border-color:#e8c3b1}
+.cover{height:104px;display:grid;place-items:center;font-size:40px;background:linear-gradient(135deg,#f7dccb,#f0c2ab)}
+html[data-theme=dark] .cover{background:linear-gradient(135deg,#3a2a21,#2d2018)}
+.card2 .body{padding:12px 14px 14px}
+.nm{font-weight:600;font-size:15px}
+.tags{display:flex;gap:6px;flex-wrap:wrap;margin:7px 0 8px}
+.tag{font-size:11px;padding:2px 8px;border-radius:999px;background:var(--soft);color:#a9613f}
+html[data-theme=dark] .tag{color:#e0a184}
+.meta{display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:12px}
+.ready{color:var(--ok)}.miss{color:var(--warn)}
+.mask{position:fixed;inset:0;background:rgba(30,24,20,.42);display:none;place-items:center;z-index:50;padding:20px}
+.mask.on{display:grid}
+.modal{background:var(--card);border-radius:20px;max-width:620px;width:100%;max-height:86vh;overflow:auto;box-shadow:0 30px 80px rgba(0,0,0,.3)}
+.modal .hd{padding:20px 22px 12px;display:flex;gap:14px;align-items:flex-start}
+.modal .big{width:64px;height:64px;border-radius:16px;background:linear-gradient(135deg,#f7dccb,#f0c2ab);display:grid;place-items:center;font-size:30px}
+.modal h2{margin:0;font-size:19px}
+.modal .sec{padding:0 22px 6px}
+.modal .sec h3{font-size:13px;color:var(--muted);margin:14px 0 8px}
+.ing{display:flex;flex-wrap:wrap;gap:8px}
+.ing span{background:var(--soft);border-radius:9px;padding:5px 10px;font-size:12.5px}
+.ing span.no{background:#fbe9e4;color:#b4553a}
+.steps{counter-reset:s;margin:0;padding:0;list-style:none}
+.steps li{counter-increment:s;padding:8px 0 8px 34px;position:relative;border-bottom:1px dashed var(--line);font-size:13.5px}
+.steps li:last-child{border:0}
+.steps li:before{content:counter(s);position:absolute;left:0;top:8px;width:22px;height:22px;border-radius:50%;background:var(--soft);color:var(--brand2);display:grid;place-items:center;font-size:12px;font-weight:600}
+.modal .ft{padding:16px 22px 22px;display:flex;gap:10px;justify-content:flex-end;position:sticky;bottom:0;background:var(--card);border-top:1px solid var(--line)}
+.list{display:grid;gap:10px}
+.row{background:var(--card);border:1px solid var(--line);border-radius:13px;padding:12px 14px;display:flex;align-items:center;gap:12px}
+.bar{flex:1;height:7px;background:var(--line);border-radius:99px;overflow:hidden}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,#e6a37f,#cf6f4f)}
+.tl{border-left:2px solid var(--line);margin-left:6px;padding-left:18px}
+.tl .it{position:relative;padding:0 0 18px}
+.tl .it:before{content:"";position:absolute;left:-25px;top:6px;width:10px;height:10px;border-radius:50%;background:var(--brand)}
+.tl .t{color:var(--muted);font-size:12px}
+.empty{color:var(--muted);text-align:center;padding:40px 0}
+.toast{position:fixed;left:50%;bottom:34px;transform:translate(-50%,20px);background:#2b2622;color:#fff;padding:10px 18px;border-radius:12px;opacity:0;transition:.22s;z-index:80;font-size:13px}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+.toast.bad{background:#a0392f}
+@media(max-width:760px){.hero{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div class="logo">🍳</div>
+    <div><h1>小元的小厨房</h1><div class="sub">菜谱库 · 冰箱 · 她今天做了什么</div></div>
+    <div class="right"><button class="btn" id="theme">切换主题</button><button class="btn brand" id="invite">邀请我吃饭</button></div>
+  </div>
+  <div class="hero">
+    <div class="card today">
+      <div class="sub">今日</div>
+      <div class="name" id="todayName">还没开火</div>
+      <div class="imp" id="todayImp">她还没决定今晚吃什么。</div>
+      <div class="kpis">
+        <div class="kpi"><b id="kToday">0</b><span>今天做了</span></div>
+        <div class="kpi"><b id="kTotal">0</b><span>累计做过</span></div>
+        <div class="kpi"><b id="kInv">0</b><span>冰箱种类</span></div>
+      </div>
+    </div>
+    <div class="card"><div class="sub">她最近的想法</div><div id="recent" style="margin-top:8px;color:var(--muted);font-size:13px">正在读取…</div></div>
+  </div>
+  <div class="tabs">
+    <div class="tab on" data-view="browse">探索菜谱</div>
+    <div class="tab" data-view="fridge">冰箱</div>
+    <div class="tab" data-view="log">做饭记录</div>
+  </div>
+  <div id="view-browse"><div class="filters" id="filters"></div><div class="grid" id="grid"></div></div>
+  <div id="view-fridge" style="display:none"><div class="filters"><span class="chip" id="restockBtn">+ 补货</span><span style="color:var(--muted);font-size:12.5px">数量见底会标红</span></div><div class="list" id="fridge"></div></div>
+  <div id="view-log" style="display:none"><div class="tl" id="log"></div></div>
+</div>
+<div class="mask" id="mask"><div class="modal" id="modal"></div></div>
+<div class="toast" id="toast"></div>
+<script src="/api/plugin/page/bridge-sdk.js"></script>
+<script>
+(function(){
+"use strict";
+var bridge=window.AstrBotPluginView||window.AstrBotPluginPage;
+var state={cuisine:"",tag:"",q:"",items:[],inv:[],stats:{},last:null};
+function $(id){return document.getElementById(id);}
+function esc(v){return String(v==null?"":v).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+function unwrap(res){if(res&&typeof res==="object"){if(res.status==="error")throw new Error(res.message||"请求失败");if(res.status==="ok"&&"data" in res)return res.data;}return res;}
+function apiGet(e,p){if(!bridge)return Promise.reject(new Error("bridge 未加载"));return bridge.apiGet(e,p||{}).then(unwrap);}
+function apiPost(e,b){if(!bridge)return Promise.reject(new Error("bridge 未加载"));return bridge.apiPost(e,b||{}).then(unwrap);}
+var tt=null;
+function toast(m,bad){var el=$("toast");el.textContent=m;el.className="toast on"+(bad?" bad":"");clearTimeout(tt);tt=setTimeout(function(){el.className="toast";},2600);}
+function renderFilters(d){
+  var out='<span class="chip'+(state.cuisine===""&&state.tag===""?" on":"")+'" data-c="" data-t="">全部</span>';
+  (d.cuisines||[]).forEach(function(c){out+='<span class="chip'+(state.cuisine===c?" on":"")+'" data-c="'+esc(c)+'">'+esc(c)+'</span>';});
+  (d.tags||[]).slice(0,8).forEach(function(t){out+='<span class="chip'+(state.tag===t?" on":"")+'" data-t="'+esc(t)+'">#'+esc(t)+'</span>';});
+  out+='<div class="search"><input id="q" placeholder="搜菜名 / 描述" value="'+esc(state.q)+'" /><button class="btn" id="doSearch">搜</button></div>';
+  $("filters").innerHTML=out;
+  $("filters").querySelectorAll(".chip").forEach(function(el){el.onclick=function(){state.cuisine=el.dataset.c||"";state.tag=el.dataset.t||"";loadRecipes();};});
+  $("doSearch").onclick=function(){state.q=$("q").value.trim();loadRecipes();};
+  $("q").onkeydown=function(e){if(e.key==="Enter"){state.q=$("q").value.trim();loadRecipes();}};
+}
+function renderGrid(list){
+  if(!list.length){$("grid").innerHTML='<div class="empty">没有符合条件的菜</div>';return;}
+  $("grid").innerHTML=list.map(function(r){
+    return '<div class="card2" data-id="'+esc(r.id)+'"><div class="cover">'+esc(r.emoji)+'</div><div class="body"><div class="nm">'+esc(r.name)+'</div><div class="tags">'
+    +r.tags.map(function(t){return '<span class="tag">#'+esc(t)+'</span>';}).join("")
+    +'</div><div class="meta"><span>'+r.minutes+' 分钟 · '+'●'.repeat(r.difficulty)+'○'.repeat(3-r.difficulty)+'</span><span class="'+(r.ready?"ready":"miss")+'">'+(r.ready?"食材齐了":"缺料")+'</span></div></div></div>';
+  }).join("");
+  $("grid").querySelectorAll(".card2").forEach(function(el){el.onclick=function(){var it=state.items.filter(function(x){return x.id===el.dataset.id;})[0];if(it)openDetail(it);};});
+}
+function openDetail(r){
+  var inv={};state.inv.forEach(function(i){inv[i.name]=Number(i.qty||0);});
+  var ing=r.ingredients.map(function(i){var ok=(inv[i.name]||0)>0;return '<span class="'+(ok?"":"no")+'">'+esc(i.name)+' × '+i.qty+'</span>';}).join("");
+  $("modal").innerHTML='<div class="hd"><div class="big">'+esc(r.emoji)+'</div><div style="flex:1"><h2>'+esc(r.name)+'</h2><div class="sub" style="margin-top:4px">'+esc(r.cuisine)+' · '+r.minutes+' 分钟 · 难度 '+r.difficulty+'/3</div><div style="color:var(--muted);font-size:13px;margin-top:6px">'+esc(r.desc)+'</div></div></div>'
+  +'<div class="sec"><h3>食材</h3><div class="ing">'+ing+'</div></div><div class="sec"><h3>做法</h3><ol class="steps">'+r.steps.map(function(s){return '<li>'+esc(s)+'</li>';}).join("")+'</ol></div>'
+  +'<div class="ft"><button class="btn" id="closeM">关掉</button><button class="btn brand" id="cookBtn">今晚做这个</button></div>';
+  $("mask").classList.add("on");
+  $("closeM").onclick=function(){$("mask").classList.remove("on");};
+  $("cookBtn").onclick=function(){doCook(r.id);};
+}
+async function doCook(id){
+  try{
+    var res=await apiPost("page/cook",{id:id});
+    var rec=res.record;state.last=rec;
+    if(rec.ok){
+      $("modal").innerHTML='<div class="hd"><div class="big">'+esc(rec.emoji)+'</div><div style="flex:1"><h2>'+esc(rec.name)+' 做好了</h2><div class="sub" style="margin-top:4px">用了 '+rec.minutes+' 分钟</div><div style="margin-top:8px;font-size:13.5px">'+esc(rec.impression)+'</div></div></div>'
+      +'<div class="sec"><h3>可以发出去</h3><div style="background:var(--soft);border-radius:12px;padding:12px;font-size:13.5px;white-space:pre-wrap">'+esc(res.share_text)+'</div></div>'
+      +'<div class="ft"><button class="btn" id="closeM2">先看看</button><button class="btn brand" id="sendBtn">发给她</button></div>';
+      $("sendBtn").onclick=async function(){var s=await apiPost("page/share/send",{record:rec,invite:true});toast(s.sent?"已发出":"没配 master_qq，只生成文案");};
+    }else{
+      $("modal").innerHTML='<div class="hd"><div class="big">🥲</div><div style="flex:1"><h2>料不够</h2><div style="margin-top:8px;font-size:13.5px">'+esc(rec.impression)+'</div></div></div><div class="ft"><button class="btn" id="closeM2">知道了</button><button class="btn brand" id="goFridge">去补货</button></div>';
+      $("goFridge").onclick=function(){$("mask").classList.remove("on");switchView("fridge");};
+    }
+    $("closeM2").onclick=function(){$("mask").classList.remove("on");};
+    loadOverview();loadRecords();
+  }catch(e){toast(e.message||"出错了",true);}
+}
+function renderFridge(){
+  var items=state.inv||[];
+  if(!items.length){$("fridge").innerHTML='<div class="empty">冰箱是空的</div>';return;}
+  $("fridge").innerHTML=items.map(function(i){
+    var q=Number(i.qty||0),pct=Math.min(100,q*20);
+    return '<div class="row"><span style="width:24px;text-align:center">'+(q<=1?"🧊":"🥬")+'</span><b style="width:88px">'+esc(i.name)+'</b><div class="bar"><i style="width:'+pct+'%"></i></div><span style="width:74px;text-align:right;color:'+(q<=1?"var(--brand2)":"var(--muted)")+'">'+q+' '+esc(i.unit||"")+'</span></div>';
+  }).join("");
+  $("restockBtn").onclick=async function(){
+    var name=prompt("补什么（食材名）");if(!name)return;
+    var qty=prompt("加多少","2");if(qty===null)return;
+    await apiPost("page/restock",{items:[{name:name,qty:Number(qty||1)}]});toast("补货完成");loadFridge();
+  };
+}
+function renderLog(recs){
+  if(!recs||!recs.length){$("log").innerHTML='<div class="empty">还没有做过饭</div>';return;}
+  $("log").innerHTML=recs.map(function(r){
+    return '<div class="it"><div class="t">'+esc(r.ts)+'</div><div style="font-weight:600">'+esc(r.emoji)+esc(r.name)+' <span style="color:var(--muted);font-weight:400">'+r.minutes+' 分钟</span></div><div style="color:var(--muted);font-size:13px">'+esc(r.impression)+'</div></div>';
+  }).join("");
+}
+async function loadOverview(){
+  try{
+    var d=await apiGet("page/overview");
+    state.inv=d.inventory||[];state.stats=d.stats||{};
+    $("kToday").textContent=state.stats.today_count||0;
+    $("kTotal").textContent=state.stats.total_count||0;
+    $("kInv").textContent=(state.inv||[]).length;
+    var last=state.stats.last;
+    if(last&&last.ok){$("todayName").textContent=last.emoji+" "+last.name;$("todayImp").textContent=last.impression;}
+    $("recent").innerHTML=last?esc(last.ts)+"<br>"+esc(last.name):"还很安静。";
+    renderFilters(d);loadRecipes();loadFridgeShallow();loadRecords();
+  }catch(e){$("recent").textContent="读取失败："+(e.message||e);}
+}
+function loadFridgeShallow(){renderFridge();}
+async function loadRecipes(){try{var d=await apiGet("page/recipes",{q:state.q,tag:state.tag,cuisine:state.cuisine});state.items=d.items||[];renderGrid(state.items);}catch(e){toast("菜谱读取失败",true);}}
+async function loadFridge(){await loadOverview();renderFridge();}
+async function loadRecords(){try{var d=await apiGet("page/records");renderLog(d.records||[]);}catch(e){}}
+function switchView(v){
+  document.querySelectorAll(".tab").forEach(function(t){t.classList.toggle("on",t.dataset.view===v);});
+  $("view-browse").style.display=v==="browse"?"":"none";
+  $("view-fridge").style.display=v==="fridge"?"":"none";
+  $("view-log").style.display=v==="log"?"":"none";
+  if(v==="fridge")loadFridge();
+  if(v==="log")loadRecords();
+}
+document.querySelectorAll(".tab").forEach(function(t){t.onclick=function(){switchView(t.dataset.view);};});
+$("invite").onclick=async function(){
+  try{
+    var r=await apiPost("page/share",{invite:true});
+    if(!r.text){toast("她还没做过饭");return;}
+    var s=await apiPost("page/share/send",{invite:true});
+    toast(s.sent?"邀请已发出":"文案生成了，但没发出去");
+  }catch(e){toast("邀请失败",true);}
+};
+$("theme").onclick=function(){var h=document.documentElement;h.dataset.theme=h.dataset.theme==="dark"?"light":"dark";};
+$("mask").onclick=function(e){if(e.target.id==="mask")$("mask").classList.remove("on");};
+if(bridge){bridge.ready().then(loadOverview);}else{$("recent").textContent="页面桥未加载";}
+})();
+</script>
+</body>
+</html>
