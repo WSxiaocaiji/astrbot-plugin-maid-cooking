@@ -215,7 +215,7 @@ async function hydrateCovers(items){
   for(var i=0;i<need.length;i+=20){
     var chunk=need.slice(i,i+20);
     try{
-      var d=await apiGet("page/covers?ids="+encodeURIComponent(chunk.join(",")));
+      var d=await apiGet("page/covers",{ids:chunk.join(",")});
       var got=d.items||{};
       Object.keys(got).forEach(function(k){COVERS[k]=got[k];});
     }catch(e){/* 取不到就保留 emoji */}
