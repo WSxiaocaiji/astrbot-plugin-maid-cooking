@@ -382,7 +382,7 @@ async function hydrateAtlasCovers(){
   applyCovers();
 }
 
-function renderFridge(){function renderFridge(){
+function renderFridge(){
   var items=state.inv||[];
   if(!items.length){$("fridge").innerHTML='<div class="empty">冰箱是空的，先补点货</div>';return;}
   $("fridge").innerHTML=items.map(function(i){
